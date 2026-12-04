@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MIDI → 吹奏楽アレンジャー</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --line:#2a3242;
+    --text:#e6edf3; --muted:#8b949e; --accent:#4f9cf9; --accent2:#57d38c; --warn:#f0883e;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:radial-gradient(1200px 600px at 50% -200px,#1b2436 0%,var(--bg) 60%);
+    color:var(--text);min-height:100vh;padding:32px 16px 80px;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;
+  }
+  .wrap{max-width:980px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 8px;letter-spacing:.02em}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 26px;line-height:1.7}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
+  .card h2{font-size:14px;margin:0 0 14px;color:var(--accent);letter-spacing:.08em;font-weight:700}
+  .drop{
+    border:2px dashed var(--line);border-radius:16px;padding:44px 20px;text-align:center;
+    cursor:pointer;transition:.18s;background:var(--panel);
+  }
+  .drop:hover,.drop.over{border-color:var(--accent);background:#182132}
+  .drop .icon{font-size:42px;line-height:1;margin-bottom:10px}
+  .drop strong{font-size:16px}
+  .muted{color:var(--muted);font-size:13px;margin:6px 0 0}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600;font-size:12px;letter-spacing:.05em}
+  tr.empty td{opacity:.35}
+  select{
+    background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:8px;padding:6px 8px;font-size:13px;width:100%;
+  }
+  .parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+  .part{
+    display:flex;align-items:center;gap:9px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:10px;padding:10px 12px;font-size:13px;cursor:pointer;transition:.15s;
+  }
+  .part:hover{border-color:var(--accent)}
+  .part input{accent-color:var(--accent);width:16px;height:16px;cursor:pointer}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px}
+  button{
+    background:var(--accent);color:#04121f;border:0;border-radius:10px;padding:12px 20px;
+    font-size:14px;font-weight:700;cursor:pointer;transition:.15s;letter-spacing:.03em;
+  }
+  button:hover:not(:disabled){filter:brightness(1.12)}
+  button:disabled{opacity:.35;cursor:not-allowed}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+  .stats{display:flex;gap:22px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+  .stats b{color:var(--text);font-weight:700}
+  .hidden{display:none!important}
+  .hint{font-size:12px;color:var(--muted);line-height:1.7;margin-top:10px}
+  .badge{display:inline-block;background:#1f2a3c;border:1px solid var(--line);border-radius:999px;
+         padding:2px 9px;font-size:11px;color:var(--muted);margin-left:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎺 MIDI → 吹奏楽アレンジャー</h1>
+  <p class="sub">
+    MIDIファイルを読み込むと、GarageBand の楽器だけで吹奏楽編成に自動アレンジして<br>
+    マルチトラックMIDI（GarageBand にそのままドラッグ＆ドロップ可）として書き出します。
+  </p>
+
+  <div id="drop" class="drop">
+    <div class="icon">🎼</div>
+    <strong>MIDIファイルをドロップ</strong>
+    <p class="muted">またはクリックして選択（.mid / .midi）</p>
+    <input type="file" id="file" accept=".mid,.midi,audio/midi" hidden>
+  </div>
+
+  <div id="editor" class="hidden">
+    <div class="card">
+      <h2>解析結果</h2>
+      <div class="stats" id="stats"></div>
+    </div>
+
+    <div class="card">
+      <h2>トラックの役割</h2>
+      <table id="trackTable">
+        <thead>
+          <tr><th style="width:34%">トラック</th><th style="width:12%">音数</th>
+              <th style="width:20%">平均音高</th><th>役割</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <p class="hint">「全部（自動分割）」を選ぶと、和音の一番上をメロディ、一番下をベース、間をハーモニーとして自動分解します。</p>
+    </div>
+
+    <div class="card">
+      <h2>使用パート</h2>
+      <div id="parts" class="parts"></div>
+      <p class="hint">同じ楽器を複数パートで使うことは可能です（Flute 1/2、Clarinet 1/2、Horn 1/2 など）。</p>
+    </div>
+
+    <div class="card">
+      <h2>出力</h2>
+      <div class="row">
+        <button id="btnGen">🎶 アレンジ生成</button>
+        <button id="btnDown" class="ghost" disabled>💾 MIDIダウンロード</button>
+        <button id="btnPlay" class="ghost" disabled>▶ 試聴</button>
+        <button id="btnStop" class="ghost" disabled>■ 停止</button>
+      </div>
+      <p class="hint">書き出した .mid を GarageBand のトラックエリアにドラッグ＆ドロップすると、各パートが別トラックとして読み込まれます。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   0. 共通ユーティリティ
+   ===================================================================== */
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const noteName = p => NOTE_NAMES[((p%12)+12)%12] + (Math.floor(p/12)-1);
+const asciiBytes = s => { const a=[]; for(let i=0;i<s.length;i++) a.push(s.charCodeAt(i)&0x7f); return a; };
+
+let DIV = 480;      // ticks per quarter note
+let TEMPOS = [];    // [{tick, us}]
+let parsed = null;
+let roles = [];
+let partsConfig = {};
+let fileName = 'arrangement';
+let generated = null;  // {parts, division, tempos}
+
+/* =====================================================================
+   1. MIDI パーサ
+   ===================================================================== */
+function parseMidi(buffer){
+  const dv = new DataView(buffer);
+  let p = 0;
+  const str = n => { let s=''; for(let i=0;i<n;i++) s += String.fromCharCode(dv.getUint8(p++)); return s; };
+  const u32 = () => { const v = dv.getUint32(p); p += 4; return v; };
+  const u16 = () => { const v = dv.getUint16(p); p += 2; return v; };
+
+  if (dv.byteLength < 14 || str(4) !== 'MThd') throw new Error('MIDIファイルではありません（MThdが見つかりません）');
+  const hlen = u32();
+  const format = u16();
+  const ntrks  = u16();
+  const division = u16() || 480;
+  p = 8 + hlen;
+
+  const tempos = [], timeSigs = [], tracks = [];
+
+  for (let t = 0; t < ntrks && p + 8 <= dv.byteLength; t++){
+    const id = str(4);
+    const len = u32();
+    const end = p + len;
+    if (id !== 'MTrk'){ p = end; continue; }
+
+    const tr = { name:'', notes:[], program:0 };
+    let tick = 0, status = 0;
+    const pending = new Map();
+
+    while (p < end){
+      // --- delta time ---
+      let delta = 0, b;
+      do { b = dv.getUint8(p++); delta = (delta << 7) | (b & 0x7f); } while (b & 0x80);
+      tick += delta;
+      if (p >= end) break;
+
+      // --- status byte (running status 対応) ---
+      let st = dv.getUint8(p);
+      if (st & 0x80){ status = st; p++; } else { st = status; }
+
+      if (st === 0xFF){                      // メタイベント
+        const type = dv.getUint8(p++);
+        let l = 0, bb;
+        do { bb = dv.getUint8(p++); l = (l << 7) | (bb & 0x7f); } while (bb & 0x80);
+        if (type === 0x51 && l === 3){
+          tempos.push({ tick, us: (dv.getUint8(p)<<16)|(dv.getUint8(p+1)<<8)|dv.getUint8(p+2) });
+        } else if (type === 0x58 && l >= 2){
+          timeSigs.push({ tick, num: dv.getUint8(p), den: 1 << dv.getUint8(p+1) });
+        } else if (type === 0x03 && !tr.name){
+          let s=''; for(let i=0;i<l;i++) s += String.fromCharCode(dv.getUint8(p+i));
+          tr.name = s;
+        }
+        p += l;
+        if (type === 0x2F) break;
+      } else if (st === 0xF0 || st === 0xF7){ // システムエクスクルーシブ
+        let l = 0, bb;
+        do { bb = dv.getUint8(p++); l = (l << 7) | (bb & 0x7f); } while (bb & 0x80);
+        p += l; status = 0;
+      } else {
+        const type = st & 0xF0;
+        if (type === 0x90 || type === 0x80){
+          const pitch = dv.getUint8(p++);
+          const vel   = dv.getUint8(p++);
+          if (type === 0x90 && vel > 0){
+            if (!pending.has(pitch)) pending.set(pitch, []);
+            pending.get(pitch).push({ tick, vel });
+          } else {
+            const arr = pending.get(pitch);
+            if (arr && arr.length){
+              const s = arr.shift();
+              tr.notes.push({ pitch, start:s.tick, end:tick, vel:s.vel });
+            }
+          }
+        } else if (type === 0xC0){ tr.program = dv.getUint8(p); p += 1; }
+        else if (type === 0xD0){ p += 1; }
+        else { p += 2; }
+      }
+    }
+    // 閉じられていないノートを回収
+    for (const [pitch, arr] of pending)
+      for (const s of arr) tr.notes.push({ pitch, start:s.tick, end:Math.max(tick, s.tick+1), vel:s.vel });
+
+    tr.notes.sort((a,b)=>a.start-b.start);
+    tracks.push(tr);
+    p = end;
+  }
+
+  if (!tracks.some(t => t.notes.length)) throw new Error('ノートが1つも含まれていません');
+  return { format, division, tracks, tempos, timeSigs };
+}
+
+/* =====================================================================
+   2. テンポマップ
+   ===================================================================== */
+function buildTempoMap(tempos){
+  const m = (tempos && tempos.length ? tempos.slice() : []).sort((a,b)=>a.tick-b.tick);
+  if (!m.length || m[0].tick > 0) m.unshift({ tick:0, us:500000 });
+  return m;
+}
+function tickToSec(tick, map, division){
+  let sec = 0, prevTick = 0, upq = map[0].us;
+  for (let i = 0; i < map.length; i++){
+    const seg = map[i];
+    if (seg.tick >= tick) break;
+    if (i > 0){ sec += (seg.tick - prevTick) * (upq / 1e6) / division; prevTick = seg.tick; }
+    upq = seg.us;
+  }
+  sec += (tick - prevTick) * (upq / 1e6) / division;
+  return sec;
+}
+
+/* =====================================================================
+   3. アレンジ用ヘルパ
+   ===================================================================== */
+function avgPitch(notes){
+  if (!notes.length) return 0;
+  return notes.reduce((a,n)=>a+n.pitch,0) / notes.length;
+}
+
+function groupByOnset(notes, q){
+  const map = new Map();
+  for (const n of notes){
+    const k = Math.round(n.start / q);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(n);
+  }
+  return [...map.values()];
+}
+
+/** 和音群から1本の声部を抜き出す。frac: 0=一番上, 1=一番下 */
+function chordVoice(notes, frac){
+  if (!notes.length) return [];
+  const q = Math.max(1, DIV / 8);
+  const out = [];
+  for (const g of groupByOnset(notes, q)){
+    g.sort((a,b)=>b.pitch-a.pitch);           // 高い順
+    const idx = Math.min(g.length-1, Math.round(frac * (g.length-1)));
+    out.push({ ...g[idx] });
+  }
+  return out.sort((a,b)=>a.start-b.start);
+}
+
+/** 楽器の音域に収める（最適オクターブを選び、はみ出しはオクターブ折り返し） */
+function fitRange(notes, lo, hi){
+  if (!notes.length) return [];
+  let best = 0, bestCount = -1;
+  for (let s = -4; s <= 4; s++){
+    let c = 0;
+    for (const n of notes){ const p = n.pitch + s*12; if (p >= lo && p <= hi) c++; }
+    if (c > bestCount){ bestCount = c; best = s; }
+  }
+  const out = [];
+  for (const n of notes){
+    let p = n.pitch + best*12;
+    while (p < lo) p += 12;
+    while (p > hi) p -= 12;
+    if (p < lo || p > hi) continue;          // 音域が1オクターブ未満の場合は捨てる
+    out.push({ ...n, pitch: p });
+  }
+  return out;
+}
+
+/** 単旋律化（重なりを次の音の開始位置で切る） */
+function makeMono(notes){
+  const s = notes.slice().sort((a,b)=> a.start-b.start || a.pitch-b.pitch);
+  for (let i = 0; i < s.length - 1; i++){
+    if (s[i].end > s[i+1].start)
+      s[i] = { ...s[i], end: Math.max(s[i].start + 1, s[i+1].start) };
+  }
+  return s;
+}
+
+/* =====================================================================
+   4. パート定義（GarageBand の楽器のみ）
+   ===================================================================== */
+const PART_DEFS = [
+  { id:'flute1',  name:'Flute 1',        label:'Flute 1 — メロディ',        program:73, range:[60,96],  vel:1.00, wave:'sine',     poly:false, build:s=>s.mel },
+  { id:'flute2',  name:'Flute 2',        label:'Flute 2 — 上ハモリ',        program:73, range:[60,96],  vel:0.72, wave:'sine',     poly:false, build:s=>chordVoice(s.harmony,0.00) },
+  { id:'oboe',    name:'Oboe',           label:'Oboe — ハモリ / オブリ',    program:68, range:[58,93],  vel:0.80, wave:'sine',     poly:false, build:s=>chordVoice(s.harmony,0.30) },
+  { id:'clar1',   name:'Clarinet 1',     label:'Clarinet 1 — メロディ',     program:71, range:[50,91],  vel:0.92, wave:'triangle', poly:false, build:s=>s.mel },
+  { id:'clar2',   name:'Clarinet 2',     label:'Clarinet 2 — 中ハモリ',     program:71, range:[50,91],  vel:0.75, wave:'triangle', poly:false, build:s=>chordVoice(s.harmony,0.60) },
+  { id:'bassoon', name:'Bassoon',        label:'Bassoon — ベース',          program:70, range:[34,63],  vel:0.90, wave:'sawtooth', poly:false, build:s=>s.bas },
+  { id:'horn1',   name:'French Horn 1',  label:'Horn 1 — ハモリ',           program:60, range:[41,77],  vel:0.80, wave:'triangle', poly:false, build:s=>chordVoice(s.harmony,0.20) },
+  { id:'horn2',   name:'French Horn 2',  label:'Horn 2 — ベース補強',       program:60, range:[41,77],  vel:0.75, wave:'triangle', poly:false, build:s=>s.bas },
+  { id:'brass',   name:'Brass Ensemble', label:'Brass Ensemble — 土台',     program:61, range:[28,70],  vel:0.85, wave:'sawtooth', poly:false, build:s=>s.bas },
+  { id:'glock',   name:'Glockenspiel',   label:'Glockenspiel — 装飾',       program:9,  range:[79,108], vel:0.55, wave:'sine',     poly:false, build:s=>s.glock },
+  { id:'piano',   name:'Classical Grand',label:'Classical Grand — 参考',    program:0,  range:[21,108], vel:0.60, wave:'triangle', poly:true,  build:s=>s.all },
+];
+
+/* =====================================================================
+   5. 役割の自動判定
+   ===================================================================== */
+function autoRoles(tracks){
+  const r = tracks.map(()=> 'ignore');
+  const list = tracks.map((t,i)=>({ i, n:t.notes.length, avg:avgPitch(t.notes) })).filter(x=>x.n>0);
+  if (!list.length) return r;
+  if (list.length === 1){ r[list[0].i] = 'all'; return r; }
+
+  const maxN = Math.max(...list.map(x=>x.n));
+  const byHigh = list.slice().sort((a,b)=> b.avg - a.avg);
+  const mel = byHigh.find(x => x.n >= maxN * 0.25) || byHigh[0];
+  r[mel.i] = 'melody';
+
+  const byLow = list.slice().sort((a,b)=> a.avg - b.avg);
+  const bas = byLow[0];
+  if (bas.i !== mel.i) r[bas.i] = 'bass';
+
+  for (const x of list) if (r[x.i] === 'ignore') r[x.i] = 'harmony';
+  return r;
+}
+
+/* =====================================================================
+   6. 素材（メロディ／ハーモニー／ベース）の抽出
+   ===================================================================== */
+function collectSources(tracks, roleArr){
+  let melody = [], harmony = [], bass = [], all = [];
+  const q = Math.max(1, DIV / 8);
+
+  tracks.forEach((tr, i)=>{
+    const role = roleArr[i];
+    if (role === 'ignore' || !tr.notes.length) return;
+    all = all.concat(tr.notes);
+
+    if (role === 'all'){
+      for (const g of groupByOnset(tr.notes, q)){
+        g.sort((a,b)=>a.pitch-b.pitch);        // 低い順
+        melody.push(g[g.length-1]);            // 一番上＝メロディ
+        if (g.length > 1) bass.push(g[0]);     // 一番下＝ベース
+        for (let k = 1; k < g.length - 1; k++) harmony.push(g[k]);
+      }
+    } else if (role === 'melody')  melody  = melody.concat(tr.notes);
+    else if (role === 'bass')      bass    = bass.concat(tr.notes);
+    else                           harmony = harmony.concat(tr.notes);
+  });
+
+  // フォールバック
+  if (!harmony.length) harmony = melody.map(n=>({...n}));
+  if (!bass.length)    bass    = melody.map(n=>({...n}));
+
+  const mel = chordVoice(melody, 0);
+  const bas = chordVoice(bass, 1);
+
+  // 装飾用（メロディの強拍だけ）
+  const beat = Math.max(1, Math.round(DIV));
+  let glock = mel.filter(n => Math.abs(n.start % beat) < 2);
+  if (glock.length < mel.length * 0.2) glock = mel.slice();
+
+  return { mel, bas, harmony, glock, all };
+}
+
+/* =====================================================================
+   7. アレンジ生成
+   ===================================================================== */
+function arrange(){
+  DIV = parsed.division || 480;
+  const src = collectSources(parsed.tracks, roles);
+
+  const parts = [];
+  for (const def of PART_DEFS){
+    if (!partsConfig[def.id]) continue;
+    let notes = def.build(src);
+    notes = fitRange(notes, def.range[0], def.range[1]);
+    if (!def.poly) notes = makeMono(notes);
+
+    notes = notes
+      .map(n => ({
+        pitch: clamp(Math.round(n.pitch), 0, 127),
+        start: Math.max(0, Math.round(n.start)),
+        end:   Math.max(0, Math.round(n.end)),
+        vel:   clamp(Math.round(n.vel * def.vel), 1, 127),
+      }))
+      .map(n => (n.end <= n.start ? { ...n, end: n.start + 1 } : n));
+
+    if (notes.length) parts.push({ ...def, notes });
+  }
+  return parts;
+}
+
+/* =====================================================================
+   8. MIDI 書き出し
+   ===================================================================== */
+function vlq(n){
+  const out = [ n & 0x7f ];
+  n >>= 7;
+  while (n > 0){ out.unshift((n & 0x7f) | 0x80); n >>= 7; }
+  return out;
+}
+function encodeTrackChunk(events){
+  events.sort((a,b)=> a.tick - b.tick || (a.order||0) - (b.order||0));
+  const data = [];
+  let last = 0;
+  for (const e of events){
+    const d = Math.max(0, e.tick - last);
+    for (const b of vlq(d)) data.push(b);
+    for (const b of e.bytes) data.push(b);
+    last = e.tick;
+  }
+  data.push(0x00, 0xFF, 0x2F, 0x00);
+  return data;
+}
+function buildMidiFile(parts, division, tempos, timeSigs){
+  const CH = [0,1,2,3,4,5,6,7,8,10,11,12,13,14,15]; // ch9(ドラム)は除外
+  const chunks = [];
+
+  /* --- コンダクタートラック --- */
+  const cond = [];
+  {
+    const nb = asciiBytes('Conductor');
+    cond.push({ tick:0, order:0, bytes:[0xFF,0x03, nb.length, ...nb] });
+
+    const tm = buildTempoMap(tempos);
+    for (const t of tm){
+      const us = clamp(t.us|0, 1, 0xFFFFFF);
+      cond.push({ tick:Math.max(0, t.tick|0), order:1,
+        bytes:[0xFF,0x51,0x03,(us>>16)&0xff,(us>>8)&0xff,us&0xff] });
+    }
+    const ts = (timeSigs && timeSigs.length) ? timeSigs.slice() : [{ tick:0, num:4, den:4 }];
+    ts.sort((a,b)=>a.tick-b.tick);
+    for (const t of ts){
+      cond.push({ tick:Math.max(0, t.tick|0), order:2,
+        bytes:[0xFF,0x58,0x04, t.num, Math.round(Math.log2(t.den||4)), 24, 8] });
+    }
+  }
+  chunks.push(encodeTrackChunk(cond));
+
+  /* --- 各パート --- */
+  parts.forEach((part, i)=>{
+    const ch = CH[i % CH.length];
+    const ev = [];
+    const nb = asciiBytes(part.name);
+    ev.push({ tick:0, order:0, bytes:[0xFF,0x03, nb.length, ...nb] });
+    ev.push({ tick:0, order:1, bytes:[0xC0|ch, part.program] });
+
+    for (const n of part.notes){
+      ev.push({ tick:n.start, order:2, bytes:[0x90|ch, n.pitch, n.vel] });
+      ev.push({ tick:n.end,   order:1, bytes:[0x80|ch, n.pitch, 64] });
+    }
+    chunks.push(encodeTrackChunk(ev));
+  });
+
+  /* --- 組み立て --- */
+  const out = [];
+  const pushStr = s => { for (let i=0;i<s.length;i++) out.push(s.charCodeAt(i)); };
+  const pushU32 = v => { out.push((v>>>24)&0xff,(v>>>16)&0xff,(v>>>8)&0xff,v&0xff); };
+  const pushU16 = v => { out.push((v>>>8)&0xff, v&0xff); };
+
+  pushStr('MThd'); pushU32(6); pushU16(1); pushU16(chunks.length); pushU16(division);
+  for (const c of chunks){
+    pushStr('MTrk'); pushU32(c.length);
+    for (const b of c) out.push(b);
+  }
+  return new Uint8Array(out);
+}
+
+/* =====================================================================
+   9. UI
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const dropEl = $('drop'), fileEl = $('file'), editorEl = $('editor');
+
+dropEl.addEventListener('click', ()=> fileEl.click());
+dropEl.addEventListener('dragover', e => { e.preventDefault(); dropEl.classList.add('over'); });
+dropEl.addEventListener('dragleave', ()=> dropEl.classList.remove('over'));
+dropEl.addEventListener('drop', e => {
+  e.preventDefault(); dropEl.classList.remove('over');
+  const f = e.dataTransfer.files[0]; if (f) loadFile(f);
+});
+fileEl.addEventListener('change', ()=>{ if (fileEl.files[0]) loadFile(fileEl.files[0]); });
+
+async function loadFile(file){
+  try{
+    const buf = await file.arrayBuffer();
+    parsed = parseMidi(buf);
+  }catch(err){ alert('読み込みエラー: ' + err.message); return; }
+
+  DIV = parsed.division || 480;
+  TEMPOS = parsed.tempos;
+  roles = autoRoles(parsed.tracks);
+  partsConfig = {};
+  PART_DEFS.forEach(d => partsConfig[d.id] = true);
+  fileName = file.name.replace(/\.(mid|midi)$/i, '') || 'arrangement';
+
+  renderStats();
+  renderTracks();
+  renderParts();
+  editorEl.classList.remove('hidden');
+  $('btnDown').disabled = true;
+  $('btnPlay').disabled = true;
+  $('btnStop').disabled = true;
+  generated = null;
+  editorEl.scrollIntoView({ behavior:'smooth', block:'start' });
+}
+
+function renderStats(){
+  const total = parsed.tracks.reduce((a,t)=>a+t.notes.length,0);
+  const tmap = buildTempoMap(parsed.tempos);
+  const bpm = Math.round(60000000 / tmap[0].us);
+  let lastTick = 0;
+  for (const t of parsed.tracks) for (const n of t.notes) lastTick = Math.max(lastTick, n.end);
+  const dur = tickToSec(lastTick, tmap, DIV);
+  $('stats').innerHTML = `
+    <div>フォーマット <b>${parsed.format}</b></div>
+    <div>トラック数 <b>${parsed.tracks.length}</b></div>
+    <div>ノート数 <b>${total}</b></div>
+    <div>分解能 <b>${DIV} t/qn</b></div>
+    <div>初期テンポ <b>${bpm} BPM</b></div>
+    <div>長さ <b>${Math.floor(dur/60)}:${String(Math.round(dur%60)).padStart(2,'0')}</b></div>
+  `;
+}
+
+const ROLE_LABELS = [
+  ['melody',  'メロディ'],
+  ['harmony', 'ハーモニー'],
+  ['bass',    'ベース'],
+  ['all',     '全部（自動分割）'],
+  ['ignore',  '無視'],
+];
+
+function renderTracks(){
+  const tbody = document.querySelector('#trackTable tbody');
+  tbody.innerHTML = '';
+  parsed.tracks.forEach((tr, i)=>{
+    const row = document.createElement('tr');
+    if (!tr.notes.length) row.className = 'empty';
+
+    const td0 = document.createElement('td');
+    td0.textContent = tr.name || `Track ${i+1}`;
+
+    const td1 = document.createElement('td');
+    td1.textContent = tr.notes.length;
+
+    const td2 = document.createElement('td');
+    td2.textContent = tr.notes.length ? noteName(Math.round(avgPitch(tr.notes))) : '—';
+
+    const td3 = document.createElement('td');
+    const sel = document.createElement('select');
+    for (const [val, lab] of ROLE_LABELS){
+      const o = document.createElement('option');
+      o.value = val; o.textContent = lab;
+      if (roles[i] === val) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', ()=>{ roles[i] = sel.value; });
+    td3.appendChild(sel);
+
+    row.append(td0, td1, td2, td3);
+    tbody.appendChild(row);
+  });
+}
+
+function renderParts(){
+  const box = $('parts');
+  box.innerHTML = '';
+  PART_DEFS.forEach(def=>{
+    const lab = document.createElement('label');
+    lab.className = 'part';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = partsConfig[def.id] !== false;
+    cb.addEventListener('change', ()=>{ partsConfig[def.id] = cb.checked; });
+    const span = document.createElement('span');
+    span.textContent = def.label;
+    lab.append(cb, span);
+    box.appendChild(lab);
+  });
+}
+
+/* ---- 生成 ---- */
+$('btnGen').addEventListener('click', ()=>{
+  if (!parsed) return;
+  if (roles.every(r => r === 'ignore')){
+    alert('すべてのトラックが「無視」になっています。役割を設定してください。');
+    return;
+  }
+  const parts = arrange();
+  if (!parts.length){
+    alert('パートが生成されませんでした。使用パートを確認してください。');
+    return;
+  }
+  const midi = buildMidiFile(parts, DIV, parsed.tempos, parsed.timeSigs);
+  generated = { parts, midi, division: DIV, tempos: buildTempoMap(parsed.tempos) };
+
+  $('btnDown').disabled = false;
+  $('btnPlay').disabled = false;
+  $('btnDown').textContent = `💾 MIDIダウンロード（${parts.length}パート）`;
+});
+
+/* ---- ダウンロード ---- */
+$('btnDown').addEventListener('click', ()=>{
+  if (!generated) return;
+  const blob = new Blob([generated.midi], { type:'audio/midi' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${fileName}_吹奏楽アレンジ.mid`;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 3000);
+});
+
+/* ---- 試聴（簡易シンセ） ---- */
+let audioCtx = null, liveNodes = [];
+
+function stopPreview(){
+  for (const n of liveNodes){ try{ n.stop(); }catch(e){} }
+  liveNodes = [];
+  $('btnStop').disabled = true;
+}
+
+$('btnPlay').addEventListener('click', async ()=>{
+  if (!generated) return;
+  stopPreview();
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+
+  const t0 = audioCtx.currentTime + 0.15;
+  const MAX = 45; // 秒
+  const master = audioCtx.createGain();
+  master.gain.value = 0.16;
+  master.connect(audioCtx.destination);
+
+  const map = generated.tempos, div = generated.division;
+
+  for (const part of generated.parts){
+    for (const n of part.notes){
+      const st = tickToSec(n.start, map, div);
+      if (st > MAX) continue;
+      const en = Math.min(tickToSec(n.end, map, div), MAX);
+      const dur = Math.max(0.06, en - st);
+
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = part.wave || 'triangle';
+      osc.frequency.value = 440 * Math.pow(2, (n.pitch - 69) / 12);
+
+      const vol = (n.vel / 127) * 0.5;
+      g.gain.setValueAtTime(0.0001, t0 + st);
+      g.gain.exponentialRampToValueAtTime(Math.max(vol, 0.001), t0 + st + 0.015);
+      g.gain.setValueAtTime(Math.max(vol, 0.001), t0 + st + Math.max(0.02, dur * 0.6));
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + st + dur);
+
+      osc.connect(g); g.connect(master);
+      osc.start(t0 + st);
+      osc.stop(t0 + st + dur + 0.05);
+      liveNodes.push(osc);
+    }
+  }
+  $('btnStop').disabled = false;
+  setTimeout(()=>{ if (liveNodes.length) stopPreview(); }, (MAX + 2) * 1000);
+});
+
+$('btnStop').addEventListener('click', stopPreview);
+</script>
+</body>
+</html>

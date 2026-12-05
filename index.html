@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wind Orchestra Converter</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  body {
+    font-family: 'Inter', 'Noto Sans JP', sans-serif;
+    background-color: #0b0f19;
+    color: #f1f5f9;
+  }
+  /* カスタムレンジスライダー */
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: #1e293b;
+    height: 6px;
+    border-radius: 999px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #3b82f6;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.15s ease;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    background: #60a5fa;
+    transform: scale(1.15);
+  }
+</style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-blue-500 selection:text-white">
+
+  <!-- ヘッダー -->
+  <header class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-xl font-bold tracking-tight text-white">Wind Orchestra Converter</h1>
+          <p class="text-xs text-slate-400 font-medium tracking-wider uppercase">MIDI to Wind Orchestra Arrangement</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs text-slate-400 bg-slate-800/60 px-3 py-1.5 rounded-lg border border-slate-700/50 self-start sm:self-auto">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span>GM音源マルチチャンネル対応</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- 1. MIDIファイル読み込み -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+          <span class="w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 text-xs flex items-center justify-center font-bold">1</span>
+          MIDIファイル読み込み
+        </h2>
+        <span id="fileBadge" class="hidden text-xs font-medium px-2.5 py-1 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20">読み込み済</span>
+      </div>
+
+      <!-- ドラッグ＆ドロップ対応エリア -->
+      <label id="dropZone" class="flex flex-col items-center justify-center w-full p-6 border-2 border-dashed border-slate-700 hover:border-blue-500 rounded-xl bg-slate-950/50 hover:bg-slate-900/80 transition-all cursor-pointer group">
+        <div class="w-12 h-12 rounded-full bg-slate-800 group-hover:bg-blue-500/20 flex items-center justify-center mb-3 transition-colors">
+          <svg class="w-6 h-6 text-slate-400 group-hover:text-blue-400 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+          </svg>
+        </div>
+        <span class="text-sm font-semibold text-slate-200 group-hover:text-white">クリックしてMIDIファイルを選択、またはドラッグ＆ドロップ</span>
+        <span class="text-xs text-slate-500 mt-1">対応形式: .mid, .midi (SMF Format 0 / 1)</span>
+        <input type="file" id="file" accept=".mid,.midi,audio/midi" class="hidden">
+      </label>
+
+      <!-- ファイル情報・ステータス -->
+      <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="bg-slate-950 border border-slate-800/80 rounded-xl p-3.5 flex flex-col justify-center">
+          <span class="text-xs text-slate-500 mb-1">選択中のファイル</span>
+          <div id="filename" class="text-sm font-medium text-slate-300 truncate">ファイルが選択されていません</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800/80 rounded-xl p-3.5">
+          <span class="text-xs text-slate-500 mb-1 block">解析ステータス</span>
+          <div id="status" class="text-xs text-slate-300 font-mono leading-relaxed whitespace-pre-wrap">待機中...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 編曲設定（トラック割り当て） -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 text-xs flex items-center justify-center font-bold">2</span>
+            パート・楽器割り当て設定
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">トラック名から吹奏楽の楽器を自動推測します。個別に楽器・オクターブ・音量を微調整できます。</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="auto" disabled class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+            楽器を自動再割り当て
+          </button>
+          <button id="reset" disabled class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors">
+            初期設定に戻す
+          </button>
+        </div>
+      </div>
+
+      <!-- トラック一覧コンテナ -->
+      <div id="tracks" class="divide-y divide-slate-800/80 border-t border-slate-800/80">
+        <div class="py-10 text-center text-sm text-slate-500">
+          MIDIファイルを読み込むと、ここにトラック一覧が表示されます。
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 吹奏楽アレンジ全体設定 & 簡易プレビュー -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+      <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2 mb-4">
+        <span class="w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 text-xs flex items-center justify-center font-bold">3</span>
+        吹奏楽アレンジ全体設定 ＆ 試聴プレビュー
+      </h2>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- 音量・構成オプション -->
+        <div class="space-y-4 bg-slate-950/60 p-4 rounded-xl border border-slate-800/80">
+          <div>
+            <div class="flex justify-between items-center mb-2">
+              <label for="master" class="text-sm font-medium text-slate-200">全体のマスター音量</label>
+              <span id="masterVal" class="text-xs font-mono bg-slate-800 text-blue-400 px-2 py-0.5 rounded">100 / 127</span>
+            </div>
+            <input id="master" type="range" min="0" max="127" value="100" class="w-full">
+          </div>
+
+          <div class="pt-2 border-t border-slate-800/80 space-y-2.5">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="preserve" checked class="mt-0.5 rounded bg-slate-800 border-slate-600 text-blue-500 focus:ring-blue-500">
+              <span class="text-xs text-slate-300 leading-relaxed">
+                <strong class="text-slate-200 block">元のテンポ・拍子・トラック構造を維持する</strong>
+                元の楽曲のテンポ変化や拍子記号を保持したまま、各トラックに独立したMIDIチャンネル（Ch.1〜16）を割り当てます。
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <!-- ブラウザ簡易シンセ試聴 -->
+        <div class="flex flex-col justify-between bg-slate-950/60 p-4 rounded-xl border border-slate-800/80">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-sm font-medium text-slate-200">簡易シンセプレビュー</span>
+              <span id="playTime" class="text-xs font-mono text-slate-400">00:00 / 00:00</span>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">オクターブ調整や音量バランスをブラウザ上の簡易音源で素早く確認できます。</p>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <button id="playBtn" disabled class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
+              <span>試聴再生</span>
+            </button>
+            <button id="stopBtn" disabled class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold border border-slate-700 transition-colors disabled:opacity-40 disabled:pointer-events-none">
+              停止
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. MIDI書き出し -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 text-xs flex items-center justify-center font-bold">4</span>
+            吹奏楽アレンジMIDI書き出し
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">書き出したSMF (.mid) ファイルはGarageBand、Logic Pro、MuseScore、Domino等でそのまま再生・編集できます。</p>
+        </div>
+        <button id="export" disabled class="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-600/25 disabled:opacity-40 disabled:pointer-events-none transition-all flex items-center justify-center gap-2 cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+          <span>吹奏楽アレンジMIDIを書き出す</span>
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- トースト通知用コンテナ -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+    <div class="bg-slate-800 border border-slate-700 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-sm font-medium">
+      <span id="toastIcon" class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+      <span id="toastMsg">メッセージ</span>
+    </div>
+  </div>
+
+<script>
+/**
+ * 吹奏楽（Wind Orchestra）向け General MIDI 楽器プリセット定義
+ * gm: GMプログラムナンバー (0-127)
+ * isDrum: true の場合は MIDIチャンネル10 (インデックス9) を強制使用
+ */
+const instruments = [
+  { name: "Piccolo (ピッコロ)", gm: 72, category: "木管", wave: "sine" },
+  { name: "Flute (フルート)", gm: 73, category: "木管", wave: "sine" },
+  { name: "Oboe (オーボエ)", gm: 68, category: "木管", wave: "sawtooth" },
+  { name: "Clarinet (クラリネット)", gm: 71, category: "木管", wave: "triangle" },
+  { name: "Bassoon (ファゴット)", gm: 70, category: "木管", wave: "sawtooth" },
+  { name: "Soprano Sax (ソプラノサックス)", gm: 64, category: "サックス", wave: "sawtooth" },
+  { name: "Alto Sax (アルトサックス)", gm: 65, category: "サックス", wave: "sawtooth" },
+  { name: "Tenor Sax (テナーサックス)", gm: 66, category: "サックス", wave: "sawtooth" },
+  { name: "Baritone Sax (バリトンサックス)", gm: 67, category: "サックス", wave: "sawtooth" },
+  { name: "Trumpet (トランペット)", gm: 56, category: "金管", wave: "sawtooth" },
+  { name: "French Horn (ホルン)", gm: 60, category: "金管", wave: "triangle" },
+  { name: "Trombone (トロンボーン)", gm: 57, category: "金管", wave: "sawtooth" },
+  { name: "Euphonium / Brass Ens. (ユーフォニアム/ブラス)", gm: 61, category: "金管", wave: "sawtooth" },
+  { name: "Tuba (チューバ)", gm: 58, category: "金管", wave: "triangle" },
+  { name: "Glockenspiel (グロッケンシュピール)", gm: 9, category: "打楽器/鍵盤", wave: "sine" },
+  { name: "Xylophone (シロフォン)", gm: 13, category: "打楽器/鍵盤", wave: "triangle" },
+  { name: "Timpani (ティンパニ)", gm: 47, category: "打楽器/鍵盤", wave: "sine" },
+  { name: "Concert Percussion / Drums (パーカッション Ch.10)", gm: 0, category: "打楽器", isDrum: true, wave: "square" },
+  { name: "Acoustic Grand Piano (ピアノ/ハープ代用)", gm: 0, category: "鍵盤", wave: "triangle" }
+];
+
+let midi = null;
+let loadedFileName = "Wind_Orchestra_Arrangement.mid";
+const $ = id => document.getElementById(id);
+
+/**
+ * トースト通知を表示するヘルパー関数
+ */
+let toastTimer = null;
+function showToast(msg, isError = false) {
+  const toast = $("toast");
+  const icon = $("toastIcon");
+  $("toastMsg").textContent = msg;
+  icon.className = isError ? "w-2.5 h-2.5 rounded-full bg-rose-500" : "w-2.5 h-2.5 rounded-full bg-emerald-400";
+  toast.classList.remove("translate-y-20", "opacity-0");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.add("translate-y-20", "opacity-0");
+  }, 3200);
+}
+
+/**
+ * 可変長数値 (Variable-Length Quantity) の読み込み
+ */
+function readVar(bytes, p) {
+  let value = 0, b;
+  do {
+    if (p.i >= bytes.length) throw Error("不正なMIDIデータ（可変長数値の終端エラー）");
+    b = bytes[p.i++];
+    value = (value << 7) | (b & 127);
+  } while (b & 128);
+  return value;
+}
+
+/**
+ * 可変長数値へのエンコード
+ */
+function putVar(value) {
+  let buffer = [value & 127];
+  while ((value >>= 7)) {
+    buffer.unshift((value & 127) | 128);
+  }
+  return buffer;
+}
+
+/**
+ * バイト配列を文字列にデコード（Shift-JIS / UTF-8 フォールバック対応）
+ */
+function decodeText(bytes) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    try {
+      return new TextDecoder("shift-jis").decode(bytes);
+    } catch {
+      return new TextDecoder().decode(bytes);
+    }
+  }
+}
+
+/**
+ * 標準MIDIファイル (SMF) のバイナリ解析
+ */
+function parseMIDI(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  let pos = 0;
+
+  function tag() {
+    return String.fromCharCode(...bytes.slice(pos, pos + 4));
+  }
+
+  if (bytes.length < 14 || tag() !== "MThd") {
+    throw Error("有効なMIDIヘッダー (MThd) が見つかりません");
+  }
+  pos += 4;
+  const headerLength = view.getUint32(pos); pos += 4;
+  const format = view.getUint16(pos);
+  const count = view.getUint16(pos + 2);
+  const division = view.getUint16(pos + 4);
+  pos += headerLength;
+
+  const tracks = [];
+
+  for (let t = 0; t < count; t++) {
+    if (pos + 8 > bytes.length || tag() !== "MTrk") {
+      throw Error(`トラック ${t + 1} のヘッダー (MTrk) が不正です`);
+    }
+    pos += 4;
+    const length = view.getUint32(pos); pos += 4;
+    const end = pos + length;
+    if (end > bytes.length) {
+      throw Error(`トラック ${t + 1} のデータ長がファイルサイズを超えています`);
+    }
+
+    const events = [];
+    let tick = 0, running = 0, order = 0, name = "";
+    const channelCounts = new Array(16).fill(0);
+    let pitchSum = 0, noteOnCount = 0;
+
+    while (pos < end) {
+      const p = { i: pos };
+      tick += readVar(bytes, p);
+      pos = p.i;
+
+      let status = bytes[pos];
+      if (status & 128) {
+        pos++;
+        if (status < 240) running = status;
+      } else {
+        if (!running) throw Error("ランニングステータスが不正です");
+        status = running;
+      }
+
+      // メタイベント
+      if (status === 255) {
+        const type = bytes[pos++];
+        const q = { i: pos };
+        const len = readVar(bytes, q);
+        pos = q.i;
+        const data = bytes.slice(pos, pos + len);
+        pos += len;
+        events.push({ tick, order: order++, type: "meta", meta: type, data });
+        if (type === 3 && !name) name = decodeText(data).trim();
+        continue;
+      }
+
+      // SysExイベント
+      if (status === 240 || status === 247) {
+        const q = { i: pos };
+        const len = readVar(bytes, q);
+        pos = q.i;
+        const data = bytes.slice(pos, pos + len);
+        pos += len;
+        events.push({ tick, order: order++, type: "sysex", status, data });
+        continue;
+      }
+
+      // チャンネルイベント
+      const command = status >> 4;
+      const ch = status & 15;
+      const len = (command === 12 || command === 13) ? 1 : 2;
+      const data = bytes.slice(pos, pos + len);
+      pos += len;
+
+      if (command === 9 && data[1] > 0) {
+        channelCounts[ch]++;
+        pitchSum += data[0];
+        noteOnCount++;
+      }
+
+      events.push({
+        tick, order: order++, type: "channel",
+        status, data
+      });
+    }
+
+    pos = end;
+
+    // 元のトラックで主に使われていたチャンネルを特定（Ch.10 = 9 の判定用）
+    let dominantCh = 0, maxChCount = -1;
+    channelCounts.forEach((c, idx) => {
+      if (c > maxChCount) { maxChCount = c; dominantCh = idx; }
+    });
+
+    const avgPitch = noteOnCount > 0 ? Math.round(pitchSum / noteOnCount) : 60;
+
+    tracks.push({
+      name: name || `Track ${t + 1}`,
+      events,
+      notes: noteOnCount,
+      dominantCh,
+      avgPitch,
+      assignment: 1, // デフォルトはFlute
+      octave: 0,
+      volume: 100
+    });
+  }
+
+  return { format, division, tracks };
+}
+
+/**
+ * トラック名・元チャンネル・平均音高から最適な吹奏楽楽器を自動推測
+ */
+let voiceCounter = 0;
+function guessInstrument(track, index) {
+  const n = track.name.toLowerCase();
+
+  // 元がCh.10 (ドラムチャンネル) またはトラック名がドラム系の場合
+  if (track.dominantCh === 9 || /drum|perc|beat|snare|cymbal|kit/.test(n)) return 17; // Concert Percussion
+  if (/timp/.test(n)) return 16; // Timpani
+  if (/bell|glock|chime|celesta/.test(n)) return 14; // Glockenspiel
+  if (/xylo|marimba|mallet/.test(n)) return 15; // Xylophone
+  if (/piccolo/.test(n)) return 0; // Piccolo
+  if (/flute/.test(n)) return 1; // Flute
+  if (/oboe/.test(n)) return 2; // Oboe
+  if (/clarinet|cl\b/.test(n)) return 3; // Clarinet
+  if (/bassoon|fagott/.test(n)) return 4; // Bassoon
+  if (/soprano\s*sax/.test(n)) return 5; // Soprano Sax
+  if (/alto\s*sax/.test(n)) return 6; // Alto Sax
+  if (/tenor\s*sax/.test(n)) return 7; // Tenor Sax
+  if (/bari.*sax/.test(n)) return 8; // Baritone Sax
+  if (/sax/.test(n)) return 6; // Alto Sax
+  if (/trumpet|tp\b|cornet/.test(n)) return 9; // Trumpet
+  if (/horn|hr\b/.test(n)) return 10; // French Horn
+  if (/trombone|tb\b/.test(n)) return 11; // Trombone
+  if (/euph/.test(n)) return 12; // Euphonium
+  if (/tuba|sousa/.test(n)) return 13; // Tuba
+  if (/bass|sub|low|contrabass/.test(n)) return track.avgPitch < 45 ? 13 : 4; // Tuba or Bassoon
+  if (/pad|string|ambient|choir/.test(n)) return 10; // French Horn
+  if (/brass|power|chord|organ/.test(n)) return 12; // Brass Ensemble
+  if (/piano|harp|guitar|key/.test(n)) return 18; // Piano
+  if (/vocal|voice|melody|lead|solo/.test(n)) {
+    const melodyPool = [1, 3, 9, 6]; // Flute, Clarinet, Trumpet, Alto Sax
+    return melodyPool[(voiceCounter++) % melodyPool.length];
+  }
+
+  // 名前から判定できない場合は平均音高から吹奏楽の音域に自動マッピング
+  if (track.notes === 0) return 1;
+  if (track.avgPitch >= 76) return 1;  // 高音域 -> Flute
+  if (track.avgPitch >= 67) return 3;  // 中高音域 -> Clarinet
+  if (track.avgPitch >= 58) return 10; // 中音域 -> French Horn
+  if (track.avgPitch >= 48) return 11; // 中低音域 -> Trombone
+  return 13;                           // 低音域 -> Tuba
+}
+
+/**
+ * 全トラックの楽器自動割り当てを実行
+ */
+function autoAssign() {
+  voiceCounter = 0;
+  midi.tracks.forEach((t, i) => {
+    t.assignment = guessInstrument(t, i);
+  });
+  renderTracks();
+}
+
+/**
+ * トラック設定UIの描画
+ */
+function renderTracks() {
+  const container = $("tracks");
+  container.innerHTML = "";
+
+  // プレビュー用の割り当てチャンネルを計算して表示に反映
+  const assignedChannels = computeTrackChannels(midi.tracks);
+
+  midi.tracks.forEach((t, i) => {
+    const row = document.createElement("div");
+    row.className = "py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4";
+
+    // 左側：トラック情報
+    const infoCol = document.createElement("div");
+    infoCol.className = "min-w-0 flex-1";
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "flex items-center gap-2 flex-wrap";
+
+    const badge = document.createElement("span");
+    badge.className = "text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700";
+    badge.textContent = `Track ${i + 1}`;
+
+    const chBadge = document.createElement("span");
+    chBadge.className = "text-xs font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30";
+    chBadge.textContent = `Out: Ch.${assignedChannels[i] + 1}`;
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "font-bold text-sm text-white truncate";
+    nameEl.textContent = t.name;
+
+    titleWrap.append(badge, chBadge, nameEl);
+
+    const metaEl = document.createElement("div");
+    metaEl.className = "text-xs text-slate-400 mt-1.5 flex items-center gap-3";
+    metaEl.textContent = t.notes > 0
+      ? `音符数: ${t.notes}  |  平均音高: MIDI Note ${t.avgPitch}`
+      : `音符なし（テンポ・メタ情報トラック）`;
+
+    infoCol.append(titleWrap, metaEl);
+
+    // 右側：コントロール群（音符があるトラックのみ表示、メタトラックはシンプル表示）
+    const ctrlCol = document.createElement("div");
+    ctrlCol.className = "grid grid-cols-1 sm:grid-cols-3 gap-3 lg:w-[540px] shrink-0";
+
+    if (t.notes === 0) {
+      const emptyNote = document.createElement("div");
+      emptyNote.className = "sm:col-span-3 text-xs text-slate-500 bg-slate-950/60 px-3 py-2.5 rounded-lg border border-slate-800/80 flex items-center";
+      emptyNote.textContent = "テンポ・拍子などの制御イベントをそのまま保持します";
+      ctrlCol.appendChild(emptyNote);
+    } else {
+      // 1. 楽器選択
+      const instWrap = document.createElement("div");
+      const instLabel = document.createElement("label");
+      instLabel.className = "block text-[11px] font-medium text-slate-400 mb-1";
+      instLabel.textContent = "割り当て楽器";
+
+      const select = document.createElement("select");
+      select.className = "w-full bg-slate-950 border border-slate-700 hover:border-slate-600 text-slate-100 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-blue-500";
+      instruments.forEach((ins, j) => {
+        const op = document.createElement("option");
+        op.value = j;
+        op.textContent = `[${ins.category}] ${ins.name}`;
+        select.appendChild(op);
+      });
+      select.value = t.assignment;
+      select.onchange = () => {
+        t.assignment = Number(select.value);
+        // ドラム選択時はオクターブを0にリセット
+        if (instruments[t.assignment].isDrum) {
+          t.octave = 0;
+          octaveSelect.value = 0;
+          octaveSelect.disabled = true;
+        } else {
+          octaveSelect.disabled = false;
+        }
+        renderTracks(); // チャンネル表示を更新
+      };
+      instWrap.append(instLabel, select);
+
+      // 2. オクターブ調整
+      const octWrap = document.createElement("div");
+      const octLabel = document.createElement("label");
+      octLabel.className = "block text-[11px] font-medium text-slate-400 mb-1";
+      octLabel.textContent = "オクターブ調整";
+
+      const octaveSelect = document.createElement("select");
+      octaveSelect.className = "w-full bg-slate-950 border border-slate-700 hover:border-slate-600 text-slate-100 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-blue-500 disabled:opacity-40";
+      [
+        [-24, "-2 オクターブ"],
+        [-12, "-1 オクターブ"],
+        [0, "変更なし (0)"],
+        [12, "+1 オクターブ"],
+        [24, "+2 オクターブ"]
+      ].forEach(([val, text]) => {
+        const op = document.createElement("option");
+        op.value = val;
+        op.textContent = text;
+        octaveSelect.appendChild(op);
+      });
+      octaveSelect.value = t.octave || 0;
+      if (instruments[t.assignment].isDrum) octaveSelect.disabled = true;
+      octaveSelect.onchange = () => {
+        t.octave = Number(octaveSelect.value);
+      };
+      octWrap.append(octLabel, octaveSelect);
+
+      // 3. トラック音量
+      const volWrap = document.createElement("div");
+      const volHeader = document.createElement("div");
+      volHeader.className = "flex justify-between items-center mb-1";
+      const volLabel = document.createElement("label");
+      volLabel.className = "text-[11px] font-medium text-slate-400";
+      volLabel.textContent = "パート音量";
+      const volVal = document.createElement("span");
+      volVal.className = "text-[11px] font-mono text-blue-400";
+      volVal.textContent = t.volume;
+      volHeader.append(volLabel, volVal);
+
+      const volSlider = document.createElement("input");
+      volSlider.type = "range";
+      volSlider.min = 0;
+      volSlider.max = 127;
+      volSlider.value = t.volume;
+      volSlider.className = "w-full mt-2";
+      volSlider.oninput = () => {
+        t.volume = Number(volSlider.value);
+        volVal.textContent = t.volume;
+      };
+      volWrap.append(volHeader, volSlider);
+
+      ctrlCol.append(instWrap, octWrap, volWrap);
+    }
+
+    row.append(infoCol, ctrlCol);
+    container.appendChild(row);
+  });
+}
+
+/**
+ * 各トラックに重複しないMIDIチャンネル(0-15)を割り当てる
+ * ドラム楽器はCh.10 (インデックス9) を使用し、それ以外は0〜8, 10〜15を順番に割り振る
+ */
+function computeTrackChannels(tracks) {
+  let nextCh = 0;
+  return tracks.map(t => {
+    const inst = instruments[t.assignment];
+    if (inst && inst.isDrum) {
+      return 9; // MIDI Channel 10 (0-indexed: 9)
+    }
+    const ch = nextCh;
+    nextCh++;
+    if (nextCh === 9) nextCh++; // Ch.10をスキップ
+    if (nextCh > 15) nextCh = 0; // 16chを超える場合は循環
+    return ch;
+  });
+}
+
+/**
+ * ファイル読み込み処理（input と ドラッグ＆ドロップ共通）
+ */
+async function handleFileLoad(file) {
+  if (!file) return;
+  stopPreview();
+
+  try {
+    const buffer = await file.arrayBuffer();
+    midi = parseMIDI(buffer);
+    loadedFileName = file.name.replace(/\.(mid|midi)$/i, "") + "_WindOrch.mid";
+
+    $("filename").textContent = file.name;
+    $("fileBadge").classList.remove("hidden");
+    $("status").textContent =
+      `解析完了: トラック数 ${midi.tracks.length} / Format ${midi.format} / 分解能 ${midi.division} ticks`;
+
+    $("auto").disabled = false;
+    $("reset").disabled = false;
+    $("export").disabled = false;
+    $("playBtn").disabled = false;
+
+    autoAssign();
+    showToast("MIDIファイルを読み込みました");
+  } catch (err) {
+    midi = null;
+    $("fileBadge").classList.add("hidden");
+    $("status").textContent = "読み込みエラー: " + err.message;
+    showToast("MIDIの読み込みに失敗しました", true);
+  }
+}
+
+$("file").onchange = e => handleFileLoad(e.target.files[0]);
+
+// ドラッグ＆ドロップイベント設定
+const dropZone = $("dropZone");
+dropZone.addEventListener("dragover", e => {
+  e.preventDefault();
+  dropZone.classList.add("border-blue-500", "bg-slate-900");
+});
+dropZone.addEventListener("dragleave", () => {
+  dropZone.classList.remove("border-blue-500", "bg-slate-900");
+});
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropZone.classList.remove("border-blue-500", "bg-slate-900");
+  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    handleFileLoad(e.dataTransfer.files[0]);
+  }
+});
+
+// マスター音量スライダー表示更新
+$("master").oninput = e => {
+  $("masterVal").textContent = `${e.target.value} / 127`;
+};
+
+$("auto").onclick = () => {
+  if (!midi) return;
+  autoAssign();
+  showToast("楽器を自動再割り当てしました");
+};
+
+$("reset").onclick = () => {
+  if (!midi) return;
+  midi.tracks.forEach(t => {
+    t.assignment = 1; // Flute
+    t.octave = 0;
+    t.volume = 100;
+  });
+  renderTracks();
+  showToast("設定を初期状態にリセットしました");
+};
+
+/**
+ * メタイベントのバイト列生成
+ */
+function makeMeta(type, data) {
+  return [255, type, ...putVar(data.length), ...data];
+}
+
+/**
+ * 1トラック分のMIDIイベントをエンコード
+ */
+function encodeTrack(track, channel, masterRatio) {
+  const events = [];
+  const encoder = new TextEncoder();
+  const inst = instruments[track.assignment];
+
+  // トラック名メタイベント (0x03)
+  events.push({
+    tick: 0, order: -3,
+    bytes: makeMeta(3, encoder.encode(track.name))
+  });
+
+  if (track.notes > 0) {
+    // プログラムチェンジ (音色変更: 0xC0 | ch)
+    if (!inst.isDrum) {
+      events.push({
+        tick: 0, order: -2,
+        bytes: [0xC0 | channel, inst.gm]
+      });
+    }
+
+    // コントロールチェンジ CC#7 (チャンネルボリューム: 0xB0 | ch)
+    const vol = Math.max(0, Math.min(127, Math.round(track.volume * masterRatio)));
+    events.push({
+      tick: 0, order: -1,
+      bytes: [0xB0 | channel, 7, vol]
+    });
+  }
+
+  track.events.forEach(e => {
+    if (e.type === "meta") {
+      // トラック名(0x03)とエンドオブトラック(0x2F)は再生成するためスキップ
+      if (e.meta === 3 || e.meta === 0x2F) return;
+      events.push({
+        tick: e.tick, order: e.order,
+        bytes: [255, e.meta, ...putVar(e.data.length), ...e.data]
+      });
+    } else if (e.type === "sysex") {
+      events.push({
+        tick: e.tick, order: e.order,
+        bytes: [e.status, ...putVar(e.data.length), ...e.data]
+      });
+    } else {
+      const command = e.status >> 4;
+      // 元のプログラムチェンジ(0xC)とメインボリューム(0xB, CC#7)は上書きするため除外
+      if (command === 12) return;
+      if (command === 11 && e.data[0] === 7) return;
+
+      const data = [...e.data];
+      // ノートオン(9) / ノートオフ(8) のオクターブシフト（ドラム以外）
+      if ((command === 8 || command === 9) && !inst.isDrum) {
+        data[0] = Math.max(0, Math.min(127, data[0] + (track.octave || 0)));
+      }
+
+      events.push({
+        tick: e.tick, order: e.order,
+        bytes: [(e.status & 240) | channel, ...data]
+      });
+    }
+  });
+
+  // タイムスタンプ順にソート
+  events.sort((a, b) => a.tick - b.tick || a.order - b.order);
+
+  const result = [];
+  let previous = 0;
+  events.forEach(e => {
+    const delta = Math.max(0, e.tick - previous);
+    result.push(...putVar(delta), ...e.bytes);
+    previous = e.tick;
+  });
+
+  // End of Track (FF 2F 00)
+  result.push(...putVar(0), 255, 47, 0);
+  return result;
+}
+
+/**
+ * 標準MIDIファイル全体のバイナリ構築
+ */
+function makeMIDI() {
+  const masterRatio = Number($("master").value) / 127;
+  const channels = computeTrackChannels(midi.tracks);
+  const chunks = midi.tracks.map((t, i) => encodeTrack(t, channels[i], masterRatio));
+
+  const out = [];
+  function u16(n) { out.push((n >> 8) & 255, n & 255); }
+  function u32(n) { out.push((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255); }
+
+  // MThd チャンク
+  out.push(77, 84, 104, 100);
+  u32(6);
+  u16(chunks.length === 1 ? 0 : 1);
+  u16(chunks.length);
+  u16(midi.division);
+
+  // MTrk チャンク
+  chunks.forEach(c => {
+    out.push(77, 84, 114, 107);
+    u32(c.length);
+    out.push(...c);
+  });
+
+  return new Uint8Array(out);
+}
+
+/**
+ * MIDIファイル書き出しボタン
+ */
+$("export").onclick = () => {
+  if (!midi) return;
+  try {
+    const bytes = makeMIDI();
+    const blob = new Blob([bytes], { type: "audio/midi" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = loadedFileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+
+    $("status").textContent = `書き出し成功: ${loadedFileName} (${(bytes.length / 1024).toFixed(1)} KB)`;
+    showToast("吹奏楽アレンジMIDIを書き出しました！");
+  } catch (err) {
+    $("status").textContent = "書き出しエラー: " + err.message;
+    showToast("書き出し中にエラーが発生しました", true);
+  }
+};
+
+/* ============================================================================
+ * Web Audio API を用いた簡易シンセプレビュー再生機能
+ * ========================================================================== */
+let audioCtx = null;
+let isPlaying = false;
+let previewTimers = [];
+let progressInterval = null;
+
+function formatTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function stopPreview() {
+  isPlaying = false;
+  previewTimers.forEach(id => clearTimeout(id));
+  previewTimers = [];
+  clearInterval(progressInterval);
+  if (audioCtx) {
+    audioCtx.close().catch(() => {});
+    audioCtx = null;
+  }
+  $("playBtn").disabled = !midi;
+  $("stopBtn").disabled = true;
+}
+
+$("stopBtn").onclick = () => {
+  stopPreview();
+  $("playTime").textContent = "00:00 / 00:00";
+};
+
+$("playBtn").onclick = () => {
+  if (!midi || isPlaying) return;
+
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  isPlaying = true;
+  $("playBtn").disabled = true;
+  $("stopBtn").disabled = false;
+
+  const masterGain = audioCtx.createGain();
+  masterGain.gain.value = (Number($("master").value) / 127) * 0.25;
+  masterGain.connect(audioCtx.destination);
+
+  // テンポマップ収集（デフォルト BPM 120 = 500,000 μs/beat）
+  const tempos = [{ tick: 0, usPerBeat: 500000 }];
+  midi.tracks.forEach(t => {
+    t.events.forEach(e => {
+      if (e.type === "meta" && e.meta === 0x51 && e.data.length === 3) {
+        const us = (e.data[0] << 16) | (e.data[1] << 8) | e.data[2];
+        tempos.push({ tick: e.tick, usPerBeat: us });
+      }
+    });
+  });
+  tempos.sort((a, b) => a.tick - b.tick);
+
+  // tick から実時間(秒)への変換関数
+  function tickToSec(targetTick) {
+    let sec = 0;
+    let lastTick = 0;
+    let currentUs = 500000;
+    for (let i = 0; i < tempos.length; i++) {
+      if (tempos[i].tick >= targetTick) break;
+      sec += ((tempos[i].tick - lastTick) / midi.division) * (currentUs / 1000000);
+      lastTick = tempos[i].tick;
+      currentUs = tempos[i].usPerBeat;
+    }
+    sec += ((targetTick - lastTick) / midi.division) * (currentUs / 1000000);
+    return sec;
+  }
+
+  // 全ノートのスケジュール抽出（最大60秒までプレビュー）
+  const scheduledNotes = [];
+  let maxSec = 0;
+
+  midi.tracks.forEach(t => {
+    if (t.notes === 0) return;
+    const inst = instruments[t.assignment];
+    const activeNotes = new Map();
+
+    t.events.forEach(e => {
+      if (e.type !== "channel") return;
+      const cmd = e.status >> 4;
+      const note = e.data[0];
+      const vel = e.data[1];
+
+      if (cmd === 9 && vel > 0) {
+        activeNotes.set(note, { startTick: e.tick, vel });
+      } else if (cmd === 8 || (cmd === 9 && vel === 0)) {
+        const startObj = activeNotes.get(note);
+        if (startObj) {
+          const startSec = tickToSec(startObj.startTick);
+          const endSec = tickToSec(e.tick);
+          if (startSec < 60) {
+            const shiftedNote = inst.isDrum ? note : Math.max(0, Math.min(127, note + (t.octave || 0)));
+            scheduledNotes.push({
+              startSec,
+              durSec: Math.max(0.05, Math.min(endSec - startSec, 4.0)),
+              note: shiftedNote,
+              vel: startObj.vel,
+              trackVol: t.volume / 127,
+              inst
+            });
+            if (endSec > maxSec) maxSec = Math.min(endSec, 60);
+          }
+          activeNotes.delete(note);
+        }
+      }
+    });
+  });
+
+  const startTime = audioCtx.currentTime + 0.1;
+
+  // ノート発音スケジューリング
+  scheduledNotes.forEach(n => {
+    const timerId = setTimeout(() => {
+      if (!isPlaying || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      if (n.inst.isDrum) {
+        // 簡易パーカッション音（ノイズ的ピッチドロップ）
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(45, now + 0.08);
+        gain.gain.setValueAtTime((n.vel / 127) * n.trackVol * 0.6, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      } else {
+        // 管楽器シンセ音
+        const freq = 440 * Math.pow(2, (n.note - 69) / 12);
+        osc.type = n.inst.wave || "triangle";
+        osc.frequency.setValueAtTime(freq, now);
+
+        const peak = (n.vel / 127) * n.trackVol * 0.4;
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.03);
+        gain.gain.setValueAtTime(peak * 0.85, now + n.durSec * 0.8);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + n.durSec + 0.05);
+
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + n.durSec + 0.06);
+      }
+    }, Math.max(0, (n.startSec) * 1000));
+    previewTimers.push(timerId);
+  });
+
+  // 再生時間表示の更新
+  progressInterval = setInterval(() => {
+    if (!audioCtx || !isPlaying) return;
+    const elapsed = Math.max(0, audioCtx.currentTime - startTime);
+    $("playTime").textContent = `${formatTime(elapsed)} / ${formatTime(maxSec)}`;
+    if (elapsed >= maxSec + 0.5) {
+      stopPreview();
+      $("playTime").textContent = `00:00 / ${formatTime(maxSec)}`;
+    }
+  }, 200);
+};
+</script>
+</body>
+</html>

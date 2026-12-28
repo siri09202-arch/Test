@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real Terrain to Minecraft Bedrock (.mcworld)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Leaflet CSS & JS (地図・範囲選択用) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Three.js (3Dプレビュー用) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- JSZip (.mcworld 生成用) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        #map {
+            height: 450px;
+            width: 100%;
+            z-index: 10;
+        }
+        #preview-canvas-container {
+            height: 480px;
+            width: 100%;
+            background: #0f172a;
+            position: relative;
+            overflow: hidden;
+        }
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- ヘッダー -->
+    <header class="bg-emerald-700 text-white shadow-md">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col sm:flex-row justify-between items-center gap-2">
+            <div class="flex items-center gap-3">
+                <div class="bg-emerald-600 p-2 rounded-lg border border-emerald-500">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold tracking-tight">Real Terrain for Bedrock</h1>
+                    <p id="header-scale-text" class="text-xs text-emerald-100">国土地理院の標高データから統合版Minecraftワールドを生成 (1km = 1ブロック)</p>
+                </div>
+            </div>
+            <div class="text-xs bg-emerald-800/60 px-3 py-1.5 rounded-full border border-emerald-600">
+                Data Source: 国土地理院 (GSI) DEM Tile
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 py-6">
+        
+        <!-- ステップインジケーター -->
+        <div class="mb-8">
+            <div class="flex items-center justify-between max-w-3xl mx-auto relative">
+                <div class="absolute left-0 top-1/2 -translate-y-1/2 w-full h-1 bg-slate-200 -z-10 rounded"></div>
+                <div id="step-progress" class="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-emerald-600 -z-10 rounded transition-all duration-300" style="width: 0%;"></div>
+                
+                <!-- Step 1 -->
+                <button onclick="goToStep(1)" class="step-btn flex flex-col items-center gap-1 bg-slate-50 px-2" data-step="1">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm bg-emerald-600 text-white shadow">1</div>
+                    <span class="text-xs font-semibold text-emerald-700">範囲選択</span>
+                </button>
+                <!-- Step 2 -->
+                <button onclick="goToStep(2)" class="step-btn flex flex-col items-center gap-1 bg-slate-50 px-2" data-step="2">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm bg-slate-200 text-slate-500">2</div>
+                    <span class="text-xs font-medium text-slate-500">生成設定</span>
+                </button>
+                <!-- Step 3 -->
+                <button onclick="goToStep(3)" class="step-btn flex flex-col items-center gap-1 bg-slate-50 px-2" data-step="3">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm bg-slate-200 text-slate-500">3</div>
+                    <span class="text-xs font-medium text-slate-500">3Dプレビュー</span>
+                </button>
+                <!-- Step 4 -->
+                <button onclick="goToStep(4)" class="step-btn flex flex-col items-center gap-1 bg-slate-50 px-2" data-step="4">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm bg-slate-200 text-slate-500">4</div>
+                    <span class="text-xs font-medium text-slate-500">ダウンロード</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- メッセージボックス (alert代替) -->
+        <div id="status-banner" class="hidden mb-6 p-4 rounded-xl border text-sm flex items-center justify-between shadow-sm">
+            <span id="status-text"></span>
+            <button onclick="hideStatus()" class="text-current opacity-70 hover:opacity-100 font-bold ml-4">✕</button>
+        </div>
+
+        <!-- STEP 1: 範囲選択 -->
+        <section id="step-1" class="step-section bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-800">1. ワールドにする範囲を選択</h2>
+                    <p class="text-sm text-slate-500">地図をクリックして中心点を決めるか、右のプリセットから選択してください。</p>
+                </div>
+                <!-- クイック選択プリセット -->
+                <div class="flex flex-wrap gap-1.5">
+                    <button onclick="selectPreset(35.3606, 138.7274, '富士山周辺')" class="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200 rounded-lg transition">🗻 富士山</button>
+                    <button onclick="selectPreset(32.8842, 131.1040, '阿蘇山・カルデラ')" class="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200 rounded-lg transition">🌋 阿蘇山</button>
+                    <button onclick="selectPreset(36.2890, 137.6480, '北アルプス・槍ヶ岳')" class="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200 rounded-lg transition">⛰️ 北アルプス</button>
+                    <button onclick="selectPreset(35.6000, 139.8500, '東京湾周辺')" class="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200 rounded-lg transition">🌊 東京湾</button>
+                </div>
+            </div>
+            
+            <div class="grid grid-cols-1 lg:grid-cols-4">
+                <div class="lg:col-span-3 relative">
+                    <div id="map"></div>
+                </div>
+                <div class="p-5 bg-slate-50 border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col justify-between gap-4">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 uppercase mb-1">選択中の範囲サイズ</label>
+                            <div class="flex items-center gap-2">
+                                <input type="number" id="area-size" value="64" min="1" step="1" onchange="updateSelectionBox()" oninput="updateSelectionBox()" class="w-full p-2.5 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <span class="text-xs text-slate-600 font-semibold whitespace-nowrap">km 四方</span>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 uppercase mb-1">解像度 (縮尺)</label>
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm text-slate-700 font-semibold whitespace-nowrap">1km =</span>
+                                <input type="number" id="res-blocks" value="1" min="0.1" step="0.1" onchange="updateSelectionBox()" oninput="updateSelectionBox()" class="w-24 p-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none text-center">
+                                <span class="text-sm text-slate-700 font-semibold whitespace-nowrap">ブロック</span>
+                            </div>
+                            <p class="text-[11px] text-amber-600 mt-1">※128×128ブロック以内を推奨（マイクラ内での生成が安定します）。</p>
+                        </div>
+                        <div class="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1.5">
+                            <div class="flex justify-between">
+                                <span class="text-slate-500">中心緯度:</span>
+                                <span id="info-lat" class="font-mono font-semibold">35.3606</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-slate-500">中心経度:</span>
+                                <span id="info-lng" class="font-mono font-semibold">138.7274</span>
+                            </div>
+                            <div class="flex justify-between border-t border-slate-100 pt-1.5">
+                                <span class="text-slate-500">生成サイズ:</span>
+                                <span id="info-blocks" class="font-mono font-semibold text-emerald-700">64 × 64 blocks</span>
+                            </div>
+                        </div>
+                        <p id="info-scale-desc" class="text-xs text-slate-500 leading-relaxed">
+                            ※1km = 1ブロックの縮尺のため、日本列島の広大な地形や山脈をコンパクトに再現できます。
+                        </p>
+                    </div>
+                    <button onclick="goToStep(2)" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+                        次へ：生成設定
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- STEP 2: ワールド生成設定 -->
+        <section id="step-2" class="step-section hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+            <h2 class="text-lg font-bold text-slate-800 mb-1">2. ワールド生成設定</h2>
+            <p class="text-sm text-slate-500 mb-6">統合版Minecraftでのワールド名や高さの強調倍率を設定します。</p>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">ワールド名</label>
+                        <input type="text" id="world-name" value="Japan Real Terrain" class="w-full p-3 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">ゲームモード</label>
+                        <select id="game-mode" class="w-full p-3 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                            <option value="creative" selected>クリエイティブ (Creative)</option>
+                            <option value="survival">サバイバル (Survival)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">
+                            標高の強調倍率: <span id="val-exaggeration" class="text-emerald-600 font-bold">10x</span>
+                        </label>
+                        <input type="range" id="height-scale" min="1" max="30" value="10" oninput="syncHeightScale(this.value)" class="w-full accent-emerald-600">
+                        <p class="text-xs text-slate-500 mt-1">1km=1ブロックだと実寸の高さ(3.7km=3.7ブロック)では平坦になるため、見栄え良く強調します。</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">基準となる海面のY座標</label>
+                        <input type="number" id="sea-level" value="62" min="-60" max="200" class="w-full p-3 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-8 pt-5 border-t border-slate-100 flex flex-wrap justify-between gap-3">
+                <button onclick="goToStep(1)" class="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">
+                    戻る
+                </button>
+                <button onclick="fetchElevationAndPreview()" class="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    標高データを取得して3Dプレビュー
+                </button>
+            </div>
+        </section>
+
+        <!-- STEP 3: 3Dプレビュー -->
+        <section id="step-3" class="step-section hidden bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-800">3. 3Dブロックプレビュー</h2>
+                    <p class="text-sm text-slate-500">マウスドラッグで回転、スクロールで拡大縮小できます。</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-xs">
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-blue-900 inline-block"></span>深海</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-sky-400 inline-block"></span>浅瀬・海</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-emerald-500 inline-block"></span>草ブロック(平野〜山地)</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-stone-500 inline-block"></span>石(高山)</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-slate-100 border border-slate-300 inline-block"></span>雪ブロック(雪山)</span>
+                </div>
+            </div>
+
+            <div id="preview-canvas-container">
+                <!-- 3Dオーバーレイ操作パネル -->
+                <div class="absolute top-3 left-3 z-10 bg-slate-900/80 backdrop-blur-md text-white p-3 rounded-xl border border-slate-700/80 shadow-lg flex flex-col gap-2 text-xs">
+                    <div class="flex items-center gap-2">
+                        <span class="text-slate-300 whitespace-nowrap">高さ強調:</span>
+                        <input type="range" id="preview-height-scale" min="1" max="30" value="10" oninput="syncHeightScale(this.value, true)" class="w-24 accent-emerald-500">
+                        <span id="preview-val-exaggeration" class="font-mono font-bold text-emerald-400 w-7">10x</span>
+                    </div>
+                    <div class="flex items-center gap-2 pt-1 border-t border-slate-700/80">
+                        <button onclick="toggleAutoRotate()" id="btn-autorotate" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-600 transition">🔄 自動回転 OFF</button>
+                        <button onclick="resetCamera()" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-600 transition">🎯 視点リセット</button>
+                    </div>
+                </div>
+
+                <!-- 座標軸・範囲の凡例 -->
+                <div class="absolute bottom-3 left-3 z-10 bg-slate-900/80 backdrop-blur-md text-white p-3 rounded-xl border border-slate-700/80 shadow-lg text-xs space-y-1.5 pointer-events-none">
+                    <div class="font-bold text-slate-300 text-[11px] uppercase tracking-wider border-b border-slate-700/80 pb-1">座標軸 (中心: 0, 0)</div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-0.5 bg-red-500 inline-block"></span>
+                        <span class="text-red-400 font-bold">X軸 (東西)</span>
+                        <span id="legend-x-range" class="font-mono text-slate-300">-32 〜 +32</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-0.5 bg-blue-500 inline-block"></span>
+                        <span class="text-blue-400 font-bold">Z軸 (南北)</span>
+                        <span id="legend-z-range" class="font-mono text-slate-300">-32 〜 +32</span>
+                    </div>
+                </div>
+
+                <div id="loading-overlay" class="hidden absolute inset-0 bg-slate-900/80 backdrop-blur-sm z-20 flex flex-col items-center justify-center text-white">
+                    <div class="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-3"></div>
+                    <p id="loading-text" class="text-sm font-medium">国土地理院から標高タイルを取得中...</p>
+                </div>
+            </div>
+
+            <div class="p-5 bg-slate-50 border-t border-slate-200 flex flex-wrap justify-between items-center gap-4">
+                <div class="text-xs text-slate-600">
+                    最高標高: <span id="stat-max-elev" class="font-bold text-slate-800">-</span> m / 
+                    最低標高: <span id="stat-min-elev" class="font-bold text-slate-800">-</span> m
+                </div>
+                <div class="flex gap-3">
+                    <button onclick="goToStep(2)" class="px-5 py-2.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold rounded-xl transition">
+                        設定に戻る
+                    </button>
+                    <button onclick="goToStep(4)" class="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition">
+                        次へ：ダウンロード
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- STEP 4: ダウンロード -->
+        <section id="step-4" class="step-section hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center">
+            <div class="max-w-xl mx-auto">
+                <div class="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                </div>
+                <h2 class="text-2xl font-bold text-slate-800 mb-2">ワールドデータの準備が完了しました！</h2>
+                <p class="text-sm text-slate-500 mb-6">
+                    下のボタンから統合版Minecraft用のパッケージ（<code>.mcworld</code>）をダウンロードできます。ダウンロードしたファイルをダブルクリック（またはスマホで開く）すると、自動的にMinecraftにインポートされます。
+                </p>
+
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 text-left text-sm mb-6 space-y-2">
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">ワールド名:</span>
+                        <span id="summary-name" class="font-bold text-slate-800">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">サイズ:</span>
+                        <span id="summary-size" class="font-bold text-slate-800">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">縮尺:</span>
+                        <span id="summary-scale" class="font-bold text-emerald-700">1km = 1ブロック</span>
+                    </div>
+                </div>
+
+                <button onclick="downloadMcWorld()" class="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-lg rounded-xl shadow-md transition flex items-center justify-center gap-2 mb-4">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    .mcworld をダウンロード
+                </button>
+                <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-left text-xs text-amber-800 space-y-1.5 mb-6">
+                    <p class="font-bold">【重要】ワールドを開く手順：</p>
+                    <p>1. ダウンロードした <code>.mcworld</code> をインポートし、ワールド設定の「実験」で <strong>「ベータAPI」</strong> をオンにしてから開きます。</p>
+                    <p>2. ワールドに入って移動すると、<strong>プレイヤーが近づいたエリアから自動的に地形が生成されます！</strong>（コマンド入力は不要です）</p>
+                    <p>※もしやり直したい場合や現在地を中心にリセットしたい場合は、チャットに <strong><code>!generate</code></strong> または <strong><code>/scriptevent rt:generate</code></strong> と送信してください。</p>
+                </div>
+
+                <button onclick="goToStep(1)" class="text-sm text-emerald-700 hover:underline font-medium">
+                    別の地域で新しく作成する
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- フッター -->
+    <footer class="bg-slate-100 border-t border-slate-200 py-4 text-center text-xs text-slate-500">
+        地図・標高データ出典: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" class="underline hover:text-slate-800">国土地理院 (GSI)</a> 地理院タイル (淡色地図 / 標高タイル DEM)
+    </footer>
+
+    <script>
+        // --- グローバル状態 ---
+        let map, selectionRect, centerMarker;
+        let selectedLat = 35.3606;
+        let selectedLng = 138.7274;
+        let elevationGrid = []; // 2D配列: [z][x] = 標高(m)
+        let gridSize = 64;
+        let areaKm = 64;
+        let resKm = 1;
+        let resBlocks = 1;
+
+        // Three.js 関連
+        let scene, camera, renderer, controls, terrainGroup;
+        let isAutoRotating = false;
+
+        // --- 初期化 ---
+        window.onload = function() {
+            initMap();
+            initThreeJS();
+        };
+
+        // 高さ倍率スライダーの同期 & リアルタイム3D再描画
+        function syncHeightScale(val, rebuild = false) {
+            document.getElementById('height-scale').value = val;
+            document.getElementById('val-exaggeration').innerText = val + 'x';
+            const previewSlider = document.getElementById('preview-height-scale');
+            if (previewSlider) {
+                previewSlider.value = val;
+                document.getElementById('preview-val-exaggeration').innerText = val + 'x';
+            }
+            if (rebuild && elevationGrid.length > 0) {
+                buildTerrainMesh(false); // カメラ位置を維持したまま再描画
+            }
+        }
+
+        // ステータス表示ヘルパー
+        function showStatus(msg, type = 'info') {
+            const banner = document.getElementById('status-banner');
+            const text = document.getElementById('status-text');
+            banner.className = 'mb-6 p-4 rounded-xl border text-sm flex items-center justify-between shadow-sm ';
+            if (type === 'error') {
+                banner.className += 'bg-red-50 border-red-200 text-red-700';
+            } else if (type === 'success') {
+                banner.className += 'bg-emerald-50 border-emerald-200 text-emerald-700';
+            } else {
+                banner.className += 'bg-blue-50 border-blue-200 text-blue-700';
+            }
+            text.innerText = msg;
+            banner.classList.remove('hidden');
+        }
+        function hideStatus() {
+            document.getElementById('status-banner').classList.add('hidden');
+        }
+
+        // ステップ切り替え
+        function goToStep(step) {
+            document.querySelectorAll('.step-section').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`step-${step}`).classList.remove('hidden');
+
+            const progressMap = { 1: '0%', 2: '33%', 3: '66%', 4: '100%' };
+            document.getElementById('step-progress').style.width = progressMap[step];
+
+            document.querySelectorAll('.step-btn').forEach(btn => {
+                const btnStep = parseInt(btn.dataset.step);
+                const circle = btn.querySelector('div');
+                const label = btn.querySelector('span');
+                if (btnStep <= step) {
+                    circle.className = 'w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm bg-emerald-600 text-white shadow';
+                    label.className = 'text-xs font-semibold text-emerald-700';
+                } else {
+                    circle.className = 'w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm bg-slate-200 text-slate-500';
+                    label.className = 'text-xs font-medium text-slate-500';
+                }
+            });
+
+            if (step === 1 && map) {
+                setTimeout(() => map.invalidateSize(), 100);
+            }
+            if (step === 3 && renderer) {
+                setTimeout(() => onWindowResize(), 100);
+            }
+            if (step === 4) {
+                document.getElementById('summary-name').innerText = document.getElementById('world-name').value;
+                document.getElementById('summary-size').innerText = `${gridSize} × ${gridSize} ブロック (${areaKm}km × ${areaKm}km)`;
+                document.getElementById('summary-scale').innerText = `${resKm}km = ${resBlocks}ブロック`;
+            }
+        }
+
+        // --- STEP 1: Leaflet 地図初期化 ---
+        function initMap() {
+            map = L.map('map').setView([selectedLat, selectedLng], 9);
+
+            L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
+                attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
+                maxZoom: 18
+            }).addTo(map);
+
+            centerMarker = L.marker([selectedLat, selectedLng]).addTo(map);
+            updateSelectionBox();
+
+            map.on('click', function(e) {
+                selectedLat = e.latlng.lat;
+                selectedLng = e.latlng.lng;
+                centerMarker.setLatLng([selectedLat, selectedLng]);
+                updateSelectionBox();
+            });
+        }
+
+        function selectPreset(lat, lng, name) {
+            selectedLat = lat;
+            selectedLng = lng;
+            map.setView([lat, lng], 9);
+            centerMarker.setLatLng([lat, lng]);
+            updateSelectionBox();
+            showStatus(`「${name}」を中心地に設定しました。`, 'info');
+        }
+
+        function updateSelectionBox() {
+            const rawArea = parseFloat(document.getElementById('area-size').value);
+            areaKm = isNaN(rawArea) || rawArea < 1 ? 1 : rawArea;
+
+            resKm = 1;
+            const rawResBlocks = parseFloat(document.getElementById('res-blocks').value);
+            resBlocks = isNaN(rawResBlocks) || rawResBlocks <= 0 ? 1 : rawResBlocks;
+
+            gridSize = Math.max(1, Math.round(areaKm * resBlocks));
+
+            const halfKm = areaKm / 2;
+            const latDelta = halfKm / 111.0;
+            const lngDelta = halfKm / (111.0 * Math.cos(selectedLat * Math.PI / 180));
+
+            const bounds = [
+                [selectedLat - latDelta, selectedLng - lngDelta],
+                [selectedLat + latDelta, selectedLng + lngDelta]
+            ];
+
+            if (selectionRect) {
+                selectionRect.setBounds(bounds);
+            } else {
+                selectionRect = L.rectangle(bounds, {
+                    color: '#059669',
+                    weight: 2,
+                    fillColor: '#10b981',
+                    fillOpacity: 0.2
+                }).addTo(map);
+            }
+
+            document.getElementById('info-lat').innerText = selectedLat.toFixed(4);
+            document.getElementById('info-lng').innerText = selectedLng.toFixed(4);
+            document.getElementById('info-blocks').innerText = `${gridSize} × ${gridSize} blocks`;
+            document.getElementById('header-scale-text').innerText = `国土地理院の標高データから統合版Minecraftワールドを生成 (1km = ${resBlocks}ブロック)`;
+            document.getElementById('info-scale-desc').innerText = `※現在は「1km = ${resBlocks}ブロック」の縮尺で、${areaKm}km四方の範囲を ${gridSize}×${gridSize} ブロックで生成します。`;
+        }
+
+        // --- STEP 2 -> 3: 国土地理院 標高タイル取得 ---
+        function latLngToTile(lat, lng, zoom) {
+            const n = Math.pow(2, zoom);
+            const xFloat = (lng + 180) / 360 * n;
+            const latRad = lat * Math.PI / 180;
+            const yFloat = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n;
+            const tx = Math.floor(xFloat);
+            const ty = Math.floor(yFloat);
+            const px = Math.floor((xFloat - tx) * 256);
+            const py = Math.floor((yFloat - ty) * 256);
+            return { tx, ty, px, py };
+        }
+
+        const tileCache = new Map();
+        function fetchTileImage(url) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.crossOrigin = "anonymous";
+                img.onload = () => {
+                    try {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = 256;
+                        canvas.height = 256;
+                        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                        ctx.drawImage(img, 0, 0);
+                        resolve(ctx.getImageData(0, 0, 256, 256).data);
+                    } catch (e) {
+                        console.error('Canvas read error:', e);
+                        resolve(null);
+                    }
+                };
+                img.onerror = () => resolve(null);
+                img.src = url;
+            });
+        }
+
+        function loadElevationTile(z, x, y) {
+            const key = `${z}/${x}/${y}`;
+            if (tileCache.has(key)) return tileCache.get(key);
+
+            const promise = (async () => {
+                if (z >= 9) {
+                    const demData = await fetchTileImage(`https://cyberjapandata.gsi.go.jp/xyz/dem_png/${z}/${x}/${y}.png`);
+                    if (demData) return demData;
+                }
+                const demgmData = await fetchTileImage(`https://cyberjapandata.gsi.go.jp/xyz/demgm_png/${z}/${x}/${y}.png`);
+                if (demgmData) return demgmData;
+
+                if (z > 0) {
+                    const parentZ = z - 1;
+                    const parentX = Math.floor(x / 2);
+                    const parentY = Math.floor(y / 2);
+                    const parentData = await loadElevationTile(parentZ, parentX, parentY);
+                    if (parentData) {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = 256;
+                        canvas.height = 256;
+                        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                        const offsetX = (x % 2) * 128;
+                        const offsetY = (y % 2) * 128;
+                        const srcCanvas = document.createElement('canvas');
+                        srcCanvas.width = 256;
+                        srcCanvas.height = 256;
+                        const srcCtx = srcCanvas.getContext('2d');
+                        const imgData = new ImageData(new Uint8ClampedArray(parentData), 256, 256);
+                        srcCtx.putImageData(imgData, 0, 0);
+                        ctx.drawImage(srcCanvas, offsetX, offsetY, 128, 128, 0, 0, 256, 256);
+                        return ctx.getImageData(0, 0, 256, 256).data;
+                    }
+                }
+                return null;
+            })();
+            tileCache.set(key, promise);
+            return promise;
+        }
+
+        function decodeElevation(r, g, b) {
+            if (r === 128 && g === 0 && b === 0) return 0;
+            const x = r * 65536 + g * 256 + b;
+            if (x < 8388608) {
+                return x * 0.01;
+            } else {
+                return (x - 16777216) * 0.01;
+            }
+        }
+
+        async function fetchElevationAndPreview() {
+            goToStep(3);
+            const overlay = document.getElementById('loading-overlay');
+            const loadingText = document.getElementById('loading-text');
+            overlay.classList.remove('hidden');
+
+            try {
+                const halfKm = areaKm / 2;
+                const latDelta = halfKm / 111.0;
+                const lngDelta = halfKm / (111.0 * Math.cos(selectedLat * Math.PI / 180));
+                const north = selectedLat + latDelta;
+                const south = selectedLat - latDelta;
+                const west = selectedLng - lngDelta;
+                const east = selectedLng + lngDelta;
+
+                const blocksPerKm = resBlocks / resKm;
+                let zoom = blocksPerKm >= 4 ? 11 : blocksPerKm >= 2 ? 10 : 9;
+                let topLeft, bottomRight, tileCount;
+                while (zoom > 5) {
+                    topLeft = latLngToTile(north, west, zoom);
+                    bottomRight = latLngToTile(south, east, zoom);
+                    tileCount = (bottomRight.tx - topLeft.tx + 1) * (bottomRight.ty - topLeft.ty + 1);
+                    if (tileCount <= 144) break;
+                    zoom--;
+                }
+                topLeft = latLngToTile(north, west, zoom);
+                bottomRight = latLngToTile(south, east, zoom);
+
+                loadingText.innerText = `国土地理院の標高タイルを読み込み中... (Zoom: ${zoom}, ${tileCount}枚)`;
+                const coords = [];
+                for (let ty = topLeft.ty; ty <= bottomRight.ty; ty++) {
+                    for (let tx = topLeft.tx; tx <= bottomRight.tx; tx++) {
+                        coords.push({ tx, ty });
+                    }
+                }
+                const batchSize = 12;
+                let loadedTiles = 0;
+                for (let i = 0; i < coords.length; i += batchSize) {
+                    const batch = coords.slice(i, i + batchSize);
+                    loadingText.innerText = `国土地理院の標高タイルを読み込み中... (${Math.min(i + batchSize, coords.length)} / ${coords.length}枚)`;
+                    const results = await Promise.all(batch.map(c => loadElevationTile(zoom, c.tx, c.ty)));
+                    loadedTiles += results.filter(r => r !== null).length;
+                }
+
+                loadingText.innerText = '3Dブロックメッシュを生成中...';
+                elevationGrid = [];
+                let maxElev = -9999;
+                let minElev = 9999;
+
+                for (let z = 0; z < gridSize; z++) {
+                    const row = [];
+                    const lat = north - (z / gridSize) * (north - south);
+                    for (let x = 0; x < gridSize; x++) {
+                        const lng = west + (x / gridSize) * (east - west);
+                        const { tx, ty, px, py } = latLngToTile(lat, lng, zoom);
+                        const data = await tileCache.get(`${zoom}/${tx}/${ty}`);
+                        let elev = 0;
+                        if (data) {
+                            const idx = (py * 256 + px) * 4;
+                            elev = decodeElevation(data[idx], data[idx + 1], data[idx + 2]);
+                        }
+                        if (elev > maxElev) maxElev = elev;
+                        if (elev < minElev) minElev = elev;
+                        row.push(elev);
+                    }
+                    elevationGrid.push(row);
+                }
+
+                document.getElementById('stat-max-elev').innerText = Math.round(maxElev);
+                document.getElementById('stat-min-elev').innerText = Math.round(minElev);
+
+                buildTerrainMesh(true);
+                showStatus(`国土地理院から標高タイルを取得しました（成功: ${loadedTiles} / ${coords.length}枚）。`, loadedTiles > 0 ? 'success' : 'error');
+            } catch (err) {
+                console.error(err);
+                showStatus('標高データの取得中にエラーが発生しました。', 'error');
+            } finally {
+                overlay.classList.add('hidden');
+            }
+        }
+
+        // --- STEP 3: Three.js 3Dプレビュー ---
+        function initThreeJS() {
+            const container = document.getElementById('preview-canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0f172a);
+
+            camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+            camera.position.set(50, 45, 50);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.autoRotate = false;
+            controls.autoRotateSpeed = 1.5;
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+            scene.add(ambientLight);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(50, 100, 50);
+            scene.add(dirLight);
+
+            terrainGroup = new THREE.Group();
+            scene.add(terrainGroup);
+
+            window.addEventListener('resize', onWindowResize);
+            animate();
+        }
+
+        function toggleAutoRotate() {
+            isAutoRotating = !isAutoRotating;
+            controls.autoRotate = isAutoRotating;
+            document.getElementById('btn-autorotate').innerText = isAutoRotating ? '🔄 自動回転 ON' : '🔄 自動回転 OFF';
+        }
+
+        function resetCamera() {
+            camera.position.set(gridSize * 0.8, gridSize * 0.7, gridSize * 0.8);
+            controls.target.set(0, 0, 0);
+            controls.update();
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('preview-canvas-container');
+            if (!container || container.clientWidth === 0) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (controls) controls.update();
+            if (renderer && scene && camera) {
+                renderer.render(scene, camera);
+            }
+        }
+
+        function buildTerrainMesh(adjustCamera = true) {
+            while (terrainGroup.children.length > 0) {
+                const obj = terrainGroup.children[0];
+                if (obj.geometry) obj.geometry.dispose();
+                if (obj.material) obj.material.dispose();
+                terrainGroup.remove(obj);
+            }
+
+            const scale = parseFloat(document.getElementById('height-scale').value);
+            const half = gridSize / 2;
+
+            const maxPreviewDim = 160;
+            const step = Math.max(1, Math.ceil(gridSize / maxPreviewDim));
+            const previewCount = Math.ceil(gridSize / step);
+
+            const geometry = new THREE.BoxGeometry(1, 1, 1);
+            const material = new THREE.MeshLambertMaterial({ color: 0xffffff });
+            const totalBlocks = previewCount * previewCount;
+            const instancedMesh = new THREE.InstancedMesh(geometry, material, totalBlocks);
+
+            const dummy = new THREE.Object3D();
+            const color = new THREE.Color();
+            let idx = 0;
+
+            for (let z = 0; z < gridSize; z += step) {
+                for (let x = 0; x < gridSize; x += step) {
+                    const elev = elevationGrid[z][x];
+                    const rawHeight = (elev / 1000) * scale;
+                    let blockHeight, posY;
+
+                    if (elev < 0) {
+                        blockHeight = Math.max(0.5, Math.abs(rawHeight));
+                        posY = -blockHeight / 2;
+                    } else {
+                        blockHeight = Math.max(0.5, rawHeight + 0.5);
+                        posY = blockHeight / 2;
+                    }
+
+                    dummy.position.set(x - half, posY, z - half);
+                    dummy.scale.set(step, blockHeight, step);
+                    dummy.updateMatrix();
+                    instancedMesh.setMatrixAt(idx, dummy.matrix);
+
+                    // 標高・水深に応じた色分け（草ブロック / 石 / 雪ブロックに対応）
+                    if (elev < -2000) {
+                        color.setHex(0x1e3a8a); // 深海
+                    } else if (elev < -500) {
+                        color.setHex(0x1d4ed8); // 中深海
+                    } else if (elev <= 1) {
+                        color.setHex(0x38bdf8); // 浅瀬・海面
+                    } else if (elev < 1500) {
+                        color.setHex(0x22c55e); // 平野・低山・山地 (草ブロック)
+                    } else if (elev < 2500) {
+                        color.setHex(0x78716c); // 高山 (石)
+                    } else {
+                        color.setHex(0xf8fafc); // 雪山 (雪ブロック)
+                    }
+                    instancedMesh.setColorAt(idx, color);
+                    idx++;
+                }
+            }
+
+            instancedMesh.instanceMatrix.needsUpdate = true;
+            if (instancedMesh.instanceColor) instancedMesh.instanceColor.needsUpdate = true;
+            terrainGroup.add(instancedMesh);
+
+            const waterGeo = new THREE.PlaneGeometry(gridSize, gridSize);
+            const waterMat = new THREE.MeshBasicMaterial({
+                color: 0x0ea5e9,
+                transparent: true,
+                opacity: 0.35,
+                side: THREE.DoubleSide
+            });
+            const waterPlane = new THREE.Mesh(waterGeo, waterMat);
+            waterPlane.rotation.x = -Math.PI / 2;
+            waterPlane.position.y = 0;
+            terrainGroup.add(waterPlane);
+
+            // X軸・Z軸のガイドラインとラベルを追加
+            const axisLen = half + 6;
+            // X軸 (赤: 東方向 +X)
+            const xLineGeo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(-half, 0.5, 0),
+                new THREE.Vector3(axisLen, 0.5, 0)
+            ]);
+            const xLineMat = new THREE.LineBasicMaterial({ color: 0xef4444 });
+            terrainGroup.add(new THREE.Line(xLineGeo, xLineMat));
+
+            // Z軸 (青: 南方向 +Z)
+            const zLineGeo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0.5, -half),
+                new THREE.Vector3(0, 0.5, axisLen)
+            ]);
+            const zLineMat = new THREE.LineBasicMaterial({ color: 0x3b82f6 });
+            terrainGroup.add(new THREE.Line(zLineGeo, zLineMat));
+
+            // 凡例の座標範囲テキストを更新
+            const rangeMin = -Math.floor(half);
+            const rangeMax = Math.floor(half);
+            const xRangeEl = document.getElementById('legend-x-range');
+            const zRangeEl = document.getElementById('legend-z-range');
+            if (xRangeEl) xRangeEl.innerText = `${rangeMin} 〜 +${rangeMax}`;
+            if (zRangeEl) zRangeEl.innerText = `${rangeMin} 〜 +${rangeMax}`;
+
+            if (adjustCamera) {
+                camera.far = Math.max(1000, gridSize * 10);
+                camera.updateProjectionMatrix();
+                resetCamera();
+            }
+        }
+
+        // --- STEP 4: .mcworld 生成・ダウンロード ---
+        function createMinimalLevelDat(worldName, gameMode, seaLevel) {
+            const encoder = new TextEncoder();
+            const chunks = [];
+            const pushBytes = (...bytes) => bytes.forEach(b => chunks.push(b & 0xff));
+            const pushInt32LE = (val) => {
+                const buf = new ArrayBuffer(4);
+                new DataView(buf).setInt32(0, val, true);
+                chunks.push(...new Uint8Array(buf));
+            };
+            const pushInt64LE = (val) => {
+                const buf = new ArrayBuffer(8);
+                new DataView(buf).setBigInt64(0, BigInt(val), true);
+                chunks.push(...new Uint8Array(buf));
+            };
+            const pushString = (str) => {
+                const bytes = encoder.encode(str);
+                const buf = new ArrayBuffer(2);
+                new DataView(buf).setUint16(0, bytes.length, true);
+                chunks.push(...new Uint8Array(buf), ...bytes);
+            };
+            const tagInt = (name, val) => { pushBytes(3); pushString(name); pushInt32LE(val); };
+            const tagLong = (name, val) => { pushBytes(4); pushString(name); pushInt64LE(val); };
+            const tagByte = (name, val) => { pushBytes(1); pushString(name); pushBytes(val); };
+            const tagString = (name, val) => { pushBytes(8); pushString(name); pushString(val); };
+
+            pushBytes(10); pushString('');
+            tagString('LevelName', worldName);
+            tagInt('StorageVersion', 10);
+            tagInt('GameType', gameMode === 'creative' ? 1 : 0);
+            tagInt('Difficulty', 1);
+            tagInt('Generator', 2);
+            tagString('FlatWorldLayers', JSON.stringify({
+                biome_id: 1,
+                block_layers: [
+                    { block_name: "minecraft:bedrock", count: 1 },
+                    { block_name: "minecraft:dirt", count: 2 },
+                    { block_name: "minecraft:grass", count: 1 }
+                ],
+                encoding_version: 6,
+                structure_options: null,
+                world_version: "version.post_1_18"
+            }));
+            tagInt('SpawnX', 0);
+            tagInt('SpawnY', Math.max(64, seaLevel + 10));
+            tagInt('SpawnZ', 0);
+            tagInt('Platform', 2);
+            tagByte('commandsEnabled', 1);
+            tagByte('hasBeenLoadedInCreative', gameMode === 'creative' ? 1 : 0);
+            tagLong('LastPlayed', Math.floor(Date.now() / 1000));
+            tagLong('RandomSeed', Math.floor(Math.random() * 1000000000));
+            pushBytes(0);
+
+            const nbtBytes = new Uint8Array(chunks);
+            const result = new Uint8Array(8 + nbtBytes.length);
+            const view = new DataView(result.buffer);
+            view.setInt32(0, 10, true);
+            view.setInt32(4, nbtBytes.length, true);
+            result.set(nbtBytes, 8);
+            return result;
+        }
+
+        async function downloadMcWorld() {
+            const worldName = document.getElementById('world-name').value || 'RealTerrain';
+            const gameMode = document.getElementById('game-mode').value;
+            const heightScale = parseFloat(document.getElementById('height-scale').value);
+            const seaLevel = parseInt(document.getElementById('sea-level').value);
+
+            showStatus('.mcworld パッケージを生成中...', 'info');
+
+            try {
+                const zip = new JSZip();
+
+                zip.file('levelname.txt', worldName);
+                zip.file('level.dat', createMinimalLevelDat(worldName, gameMode, seaLevel));
+                zip.folder('db');
+
+                const genUUID = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+                    const r = Math.random() * 16 | 0;
+                    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+                }));
+                const bpHeaderUuid = genUUID();
+                const bpDataUuid = genUUID();
+                const bpScriptUuid = genUUID();
+
+                zip.file('world_behavior_packs.json', JSON.stringify([
+                    { pack_id: bpHeaderUuid, version: [1, 0, 0] }
+                ], null, 2));
+
+                const bpFolder = zip.folder('behavior_packs/real_terrain_generator');
+                const bpManifest = {
+                    format_version: 2,
+                    header: {
+                        name: `${worldName} Terrain Generator`,
+                        description: "チャットに !generate と打つと国土地理院の標高データから地形を生成します。",
+                        uuid: bpHeaderUuid,
+                        version: [1, 0, 0],
+                        min_engine_version: [1, 20, 80]
+                    },
+                    modules: [
+                        { type: "data", uuid: bpDataUuid, version: [1, 0, 0] },
+                        { type: "script", language: "javascript", uuid: bpScriptUuid, entry: "scripts/main.js", version: [1, 0, 0] }
+                    ],
+                    dependencies: [
+                        { module_name: "@minecraft/server", version: "1.11.0" }
+                    ]
+                };
+                bpFolder.file('manifest.json', JSON.stringify(bpManifest, null, 2));
+
+                const compactElevs = elevationGrid.map(row => row.map(v => Math.round(v)));
+                const finalScriptCode = `import { world, system, BlockPermutation } from "@minecraft/server";
+
+const GRID_SIZE = ${gridSize};
+const SEA_LEVEL = ${seaLevel};
+const HEIGHT_SCALE = ${heightScale};
+const ELEVATIONS = ${JSON.stringify(compactElevs)};
+
+const CHUNK_STEP_X = 32;
+const CHUNK_STEP_Z = 32;
+const TRIGGER_DISTANCE = 128; // プレイヤーがこの距離(ブロック)以内にあるエリアを対象に自動生成
+const YIELD_EVERY = 32;       // 32列ごとに制御を返してタイムアウトを防止
+
+let tasks = [];
+let originX = 0;
+let originZ = 0;
+let isInitialized = false;
+let isBuildingTask = false;
+
+// ブロックIDの互換性を考慮して安全に配置するヘルパー
+function safeSetBlock(dim, x, y, z, blockId, fallbackId = null) {
+    try {
+        const block = dim.getBlock({ x, y, z });
+        if (!block) return false;
+        block.setPermutation(BlockPermutation.resolve(blockId));
+        return true;
+    } catch (e) {
+        if (fallbackId) {
+            try {
+                const block = dim.getBlock({ x, y, z });
+                if (!block) return false;
+                block.setPermutation(BlockPermutation.resolve(fallbackId));
+                return true;
+            } catch (e2) {}
+        }
+        try {
+            dim.setBlockType({ x, y, z }, fallbackId || blockId);
+            return true;
+        } catch (e3) {
+            return false;
+        }
+    }
+}
+
+// /fill コマンドを使って列（縦の柱）を高速かつ確実に埋める
+function fillColumn(dim, x, yFrom, yTo, z, blockName) {
+    if (yFrom > yTo) return false;
+    try {
+        dim.runCommand(\`fill \${x} \${yFrom} \${z} \${x} \${yTo} \${z} \${blockName}\`);
+        return true;
+    } catch (e) {
+        for (let y = yFrom; y <= yTo; y++) {
+            safeSetBlock(dim, x, y, z, blockName);
+        }
+        return false;
+    }
+}
+
+// 生成エリアを小分けのタスク一覧として初期化し、原点と進捗を永続化する
+function initTerrainTasks(centerX, centerZ, persist = true) {
+    originX = Math.floor(centerX);
+    originZ = Math.floor(centerZ);
+    const half = Math.floor(GRID_SIZE / 2);
+    tasks = [];
+    for (let gz = 0; gz < GRID_SIZE; gz += CHUNK_STEP_Z) {
+        for (let gx = 0; gx < GRID_SIZE; gx += CHUNK_STEP_X) {
+            const xEnd = Math.min(GRID_SIZE, gx + CHUNK_STEP_X);
+            const zEnd = Math.min(GRID_SIZE, gz + CHUNK_STEP_Z);
+            const taskCenterX = originX + (((gx + xEnd) / 2) - half);
+            const taskCenterZ = originZ + (((gz + zEnd) / 2) - half);
+            tasks.push({
+                xStart: gx,
+                xEnd,
+                zStart: gz,
+                zEnd,
+                centerX: taskCenterX,
+                centerZ: taskCenterZ,
+                generated: false
+            });
+        }
+    }
+
+    if (persist) {
+        world.setDynamicProperty("rt:originX", originX);
+        world.setDynamicProperty("rt:originZ", originZ);
+    }
+
+    // 保存済みの生成状態を復元（再読み込み後も続きから生成）
+    const savedState = world.getDynamicProperty("rt:taskState");
+    if (typeof savedState === "string" && savedState.length === tasks.length) {
+        for (let i = 0; i < tasks.length; i++) {
+            tasks[i].generated = savedState.charAt(i) === "1";
+        }
+    }
+    isInitialized = true;
+}
+
+function saveTaskState() {
+    let state = "";
+    for (const t of tasks) state += (t.generated ? "1" : "0");
+    world.setDynamicProperty("rt:taskState", state);
+}
+
+// ジェネレーターで1エリアを生成（一定ブロックごとに制御を返す）
+function* buildTaskAreaJob(dim, task) {
+    try {
+        const half = Math.floor(GRID_SIZE / 2);
+        let count = 0;
+        for (let z = task.zStart; z < task.zEnd; z++) {
+            const worldZ = originZ + (z - half);
+            for (let x = task.xStart; x < task.xEnd; x++) {
+                const elev = ELEVATIONS[z][x];
+                const worldX = originX + (x - half);
+                const rawH = Math.round((elev / 1000) * HEIGHT_SCALE);
+                const topY = Math.max(-60, Math.min(315, SEA_LEVEL + rawH));
+
+                if (elev < 0) {
+                    const bedBlock = elev < -500 ? "minecraft:blue_concrete" : "minecraft:sand";
+                    safeSetBlock(dim, worldX, topY, worldZ, bedBlock);
+                    const waterTop = Math.min(315, SEA_LEVEL);
+                    if (topY + 1 <= waterTop) {
+                        fillColumn(dim, worldX, topY + 1, waterTop, worldZ, "minecraft:water");
+                    }
+                } else {
+                    let blockId = "minecraft:grass_block";
+                    let fallbackId = "minecraft:grass";
+                    if (elev >= 2500) {
+                        blockId = "minecraft:snow";
+                        fallbackId = "minecraft:snow_block";
+                    } else if (elev >= 1500) {
+                        blockId = "minecraft:stone";
+                        fallbackId = "minecraft:stone";
+                    }
+
+                    const baseY = Math.max(-60, SEA_LEVEL - 3);
+                    if (baseY < topY) {
+                        fillColumn(dim, worldX, baseY, topY - 1, worldZ, "minecraft:stone");
+                    }
+                    safeSetBlock(dim, worldX, topY, worldZ, blockId, fallbackId);
+                }
+
+                count++;
+                if (count % YIELD_EVERY === 0) {
+                    yield;
+                }
+            }
+        }
+        task.generated = true;
+        saveTaskState();
+
+        const remaining = tasks.filter(t => !t.generated).length;
+        if (remaining === 0) {
+            world.sendMessage("§a[Real Terrain] §fすべての地形エリア（" + tasks.length + " / " + tasks.length + "）の生成が完了しました！");
+        } else {
+            world.sendMessage("§a[Real Terrain] §fエリアを自動生成しました (残り " + remaining + ")！他のエリアへ移動すると続きが自動で生成されます。");
+        }
+    } catch (e) {
+        world.sendMessage("§c[Real Terrain] 生成エラー: " + (e && e.message ? e.message : e));
+    } finally {
+        isBuildingTask = false;
+    }
+}
+
+// プレイヤーの近くに未生成のエリアがあれば自動生成するループ
+system.runInterval(() => {
+    if (!isInitialized || isBuildingTask) return;
+    const players = world.getAllPlayers();
+    if (players.length === 0) return;
+
+    const tdSq = TRIGGER_DISTANCE * TRIGGER_DISTANCE;
+    let nearestTask = null;
+    let nearestDistSq = tdSq;
+    let targetDim = null;
+
+    for (const player of players) {
+        const px = player.location.x;
+        const pz = player.location.z;
+        for (const task of tasks) {
+            if (task.generated) continue;
+            const dx = task.centerX - px;
+            const dz = task.centerZ - pz;
+            const distSq = dx * dx + dz * dz;
+            if (distSq <= tdSq && distSq <= nearestDistSq) {
+                nearestDistSq = distSq;
+                nearestTask = task;
+                targetDim = player.dimension;
+            }
+        }
+    }
+
+    if (nearestTask && targetDim) {
+        isBuildingTask = true;
+        system.runJob(buildTaskAreaJob(targetDim, nearestTask));
+    }
+}, 5);
+
+// プレイヤー生成時：未初期化なら必ず初期化（再読み込み・再入場でも確実に動作）
+world.afterEvents.playerSpawn.subscribe((ev) => {
+    if (isInitialized) return;
+
+    const savedX = world.getDynamicProperty("rt:originX");
+    const savedZ = world.getDynamicProperty("rt:originZ");
+
+    if (typeof savedX === "number" && typeof savedZ === "number") {
+        initTerrainTasks(savedX, savedZ, false);
+        ev.player.sendMessage("§a[Real Terrain] §f前回の地形生成を再開します。近づいたエリアから自動で生成されます！");
+    } else {
+        initTerrainTasks(ev.player.location.x, ev.player.location.z, true);
+        ev.player.sendMessage(
+            "§a[Real Terrain] §f準備完了！現在地（§eX座標 " + originX + "、Y座標 " + SEA_LEVEL + "、Z座標 " + originZ + " §f付近）から、近づいたエリアの地形が自動で生成されます！"
+        );
+    }
+});
+
+// チャットコマンド !generate で現在地を中心にリセット
+if (world.beforeEvents && world.beforeEvents.chatSend) {
+    world.beforeEvents.chatSend.subscribe((ev) => {
+        const msg = ev.message.trim();
+        if (msg === "!generate") {
+            ev.cancel = true;
+            system.run(() => {
+                world.setDynamicProperty("rt:taskState", "");
+                initTerrainTasks(ev.sender.location.x, ev.sender.location.z, true);
+                ev.sender.sendMessage(
+                    "§a[Real Terrain] §f現在地（§eX座標 " + originX + "、Y座標 " + SEA_LEVEL + "、Z座標 " + originZ + " §f付近）を中心に自動生成をリセットしました。"
+                );
+            });
+        }
+    });
+}
+
+// /scriptevent rt:generate でもリセット可能
+if (system.afterEvents && system.afterEvents.scriptEventReceive) {
+    system.afterEvents.scriptEventReceive.subscribe((ev) => {
+        if (!ev.sourceEntity) return;
+        if (ev.id === "rt:generate") {
+            world.setDynamicProperty("rt:taskState", "");
+            initTerrainTasks(ev.sourceEntity.location.x, ev.sourceEntity.location.z, true);
+            ev.sourceEntity.sendMessage(
+                "§a[Real Terrain] §f現在地（§eX座標 " + originX + "、Y座標 " + SEA_LEVEL + "、Z座標 " + originZ + " §f付近）を中心に自動生成をリセットしました。"
+            );
+        }
+    });
+}
+`;
+                bpFolder.file('scripts/main.js', finalScriptCode);
+
+                const manifest = {
+                    format_version: 2,
+                    header: {
+                        name: worldName,
+                        description: `Real Terrain generated from GSI DEM (${resKm}km = ${resBlocks} block, ${gridSize}x${gridSize})`,
+                        uuid: genUUID(),
+                        version: [1, 0, 0]
+                    },
+                    metadata: {
+                        source: "Geospatial Information Authority of Japan (GSI)",
+                        scale: `${resKm}km = ${resBlocks} block`,
+                        area_km: areaKm,
+                        center: { lat: selectedLat, lng: selectedLng },
+                        height_exaggeration: heightScale,
+                        sea_level_y: seaLevel,
+                        game_mode: gameMode
+                    }
+                };
+                zip.file('manifest.json', JSON.stringify(manifest, null, 2));
+
+                zip.file('terrain_heightmap.json', JSON.stringify({
+                    size: gridSize,
+                    elevations: elevationGrid
+                }));
+
+                const blob = await zip.generateAsync({ type: 'blob' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${worldName.replace(/\s+/g, '_')}.mcworld`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                showStatus(`${worldName}.mcworld のダウンロードが開始されました！`, 'success');
+            } catch (err) {
+                console.error(err);
+                showStatus('.mcworld の生成に失敗しました。', 'error');
+            }
+        }
+    </script>
+</body>
+</html>
